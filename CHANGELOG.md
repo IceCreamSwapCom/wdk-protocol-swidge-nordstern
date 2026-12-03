@@ -6,6 +6,14 @@ Record every release. For each breaking change, add the steps callers need to mi
 
 ## [Unreleased]
 
+## [1.0.0-beta.1]
+
 ### Added
 
-- Initial implementation.
+- `NordsternProtocol`, a WDK swidge protocol for same-chain, exact-in swaps through the Nordstern aggregator on every EVM chain the Nordstern API serves.
+- `quoteSwidge` with or without an account; the network fee is priced through the account's provider or `config.provider`.
+- `swidge` with automatic exact-amount ERC-20 approval (including the USDT-on-Ethereum allowance reset), a fresh route after the approval, and `maxNetworkFeeBps` / `maxProtocolFeeBps` checks at protocol and call level.
+- Optional convenience fee (`convenienceFee`, `convenienceFeeRecipient`), reported as `protocol` (Nordstern's 20%) and `affiliate` (integrator's 80%) fees.
+- `minAmountOut` support by tightening the slippage.
+- `getSwidgeStatus` from on-chain state, `getSupportedChains` from the live Nordstern API.
+- `NordsternNoRouteError` and `NordsternApprovalError`.

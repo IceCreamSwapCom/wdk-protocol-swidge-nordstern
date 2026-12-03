@@ -37,4 +37,8 @@
 
 /** @typedef {import('./src/nordstern-protocol.js').NordsternProtocolConfig} NordsternProtocolConfig */
 
-export { default } from './src/nordstern-protocol.js'
+export { default, default as NordsternProtocol, NATIVE_TOKEN, QUOTE_RECIPIENT_PLACEHOLDER } from './src/nordstern-protocol.js'
+
+export { NordsternApprovalError, NordsternErrorReason, NordsternNoRouteError } from './src/errors.js'
+
+export { ISwidgeProtocol } from '@tetherto/wdk-wallet/protocols'

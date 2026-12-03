@@ -1,6 +1,10 @@
 # @nordstern/wdk-protocol-swidge-nordstern
 
-WDK module to perform cross-chain swaps via the nordstern protocol.
+WDK swidge module for [Nordstern](https://nordstern.finance), the DEX aggregator. It gives any WDK EVM wallet account the best same-chain swap route across all liquidity Nordstern indexes, on every EVM chain Nordstern serves (about 100).
+
+Routes are split across pools, simulated on-chain before they are returned, and executed through the Nordstern Guard Contract, which enforces the minimum output on-chain. The Nordstern API needs no API key.
+
+**Scope of this version:** same-chain swaps, exact-in only. Cross-chain operations and exact-out swaps throw a `ValueError` (see [Unsupported options](#unsupported-options)).
 
 ## Installation
 
@@ -10,98 +14,172 @@ npm install @nordstern/wdk-protocol-swidge-nordstern
 
 ## Usage
 
+### With WDK
+
+```javascript
+import WDK from '@tetherto/wdk'
+import WalletManagerEvm from '@tetherto/wdk-wallet-evm'
+import NordsternProtocol from '@nordstern/wdk-protocol-swidge-nordstern'
+
+const USDT = '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2' // USDT on Base
+const NATIVE = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' // or 'native'
+
+const wdk = new WDK(seedPhrase)
+  .registerWallet('base', WalletManagerEvm, { provider: 'https://mainnet.base.org' })
+  .registerProtocol('base', 'nordstern', NordsternProtocol, { chainId: 8453 })
+
+const account = await wdk.getAccount('base', 0)
+const nordstern = account.getSwidgeProtocol('nordstern')
+
+// 1. Quote (non-binding)
+const quote = await nordstern.quoteSwidge({
+  fromToken: NATIVE,
+  toToken: USDT,
+  fromTokenAmount: 10n ** 16n, // 0.01 ETH
+  slippage: 0.005 // 0.5%
+})
+
+console.log(quote.toTokenAmount, quote.toTokenAmountMin, quote.fees)
+
+// 2. Execute: same options, no quote object. ERC-20 approvals are handled for you.
+const result = await nordstern.swidge({
+  fromToken: NATIVE,
+  toToken: USDT,
+  fromTokenAmount: 10n ** 16n,
+  slippage: 0.005
+})
+
+// 3. Poll the status until it is terminal
+let status
+do {
+  await new Promise(resolve => setTimeout(resolve, 2000))
+  status = (await nordstern.getSwidgeStatus(result.id)).status
+} while (status === 'pending')
+```
+
+### Standalone, without an account (quotes and discovery)
+
 ```javascript
 import NordsternProtocol from '@nordstern/wdk-protocol-swidge-nordstern'
 
-// Create swidge protocol (account is optional for quotes)
-const swidgeProtocol = new NordsternProtocol()
-
-// Discover supported chains and tokens
-const chains = await swidgeProtocol.getSupportedChains()
-const tokens = await swidgeProtocol.getSupportedTokens({ fromChain: 1 })
-
-// Get a cross-chain swap quote
-const quote = await swidgeProtocol.quoteSwidge({
-  fromToken: 'USDT',
-  toToken: 'USDC',
-  toChain: 137,
-  fromTokenAmount: 1000000n
+const nordstern = new NordsternProtocol(undefined, {
+  chainId: 8453,
+  provider: 'https://mainnet.base.org' // optional: adds the network fee to quotes
 })
 
-console.log('Quote:', quote)
-
-// Execute the cross-chain swap
-const result = await swidgeProtocol.swidge({
-  fromToken: 'USDT',
-  toToken: 'USDC',
-  toChain: 137,
-  fromTokenAmount: 1000000n,
-  recipient: '0x...'
-})
-
-console.log('Swidge result:', result)
-
-// Track operation status
-const status = await swidgeProtocol.getSwidgeStatus(result.id)
-console.log('Status:', status)
-
-// Bridge a token to another chain
-const bridgeResult = await swidgeProtocol.bridge({
-  token: '0x...',
-  targetChain: 'polygon',
-  amount: 1000000n,
-  recipient: '0x...'
-})
-
-console.log('Bridge result:', bridgeResult)
+const chains = await nordstern.getSupportedChains()
+const quote = await nordstern.quoteSwidge({ fromToken: 'native', toToken: USDT, fromTokenAmount: 10n ** 16n })
 ```
 
-## API Reference
+## Configuration
 
-### NordsternProtocol
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `chainId` | `number` | the provider's `eth_chainId` | The EVM chain to swap on. Required when there is no account. |
+| `provider` | `string \| EIP-1193` | the account's provider | JSON-RPC URL or provider, used to price gas and read transaction status. |
+| `defaultSlippage` | `number` | `0.005` | Slippage as a decimal, used when a call sets none. |
+| `convenienceFee` | `number` | none | Optional fee charged on top of the swap, as a decimal of the output (max `0.1`). |
+| `convenienceFeeRecipient` | `string` | none | Receives the integrator's share of the convenience fee. Required with `convenienceFee`. |
+| `maxNetworkFeeBps` | `number \| bigint` | none | Reject swaps whose gas cost exceeds this many bps of the input. |
+| `maxProtocolFeeBps` | `number \| bigint` | none | Reject swaps whose protocol fee exceeds this many bps of the input. |
+| `referrer` | `string` | `https://wdk.tether.io` | Referer header sent to the Nordstern API to identify the integrator. |
+| `baseUrl` | `string` | `https://api.nordstern.finance` | Nordstern API base URL. |
+| `timeout` | `number` | `20000` | Nordstern API request timeout, in ms. |
+| `approvalTimeout` | `number` | `120000` | How long to wait for an approval to be mined, in ms. |
 
-#### Constructor
+`maxNetworkFeeBps` and `maxProtocolFeeBps` can also be passed per call as the second argument of `swidge`, which overrides the protocol configuration.
 
-```javascript
-new NordsternProtocol(account?, config?)
-```
+## Supported chains
 
-- `account` - Wallet account (optional, used for default recipient/refund addresses)
-- `config` - Protocol configuration (optional)
-  - `defaultSlippage` - Default slippage tolerance as a decimal, e.g. `0.01` for 1% (optional)
+Every EVM chain the Nordstern API serves, about 100 today, including Ethereum, Base, Arbitrum, Optimism, BSC, Polygon, Avalanche, HyperEVM, Sonic, Linea, Mantle, Unichain, World Chain and Plasma. `getSupportedChains()` returns the live list from `https://api.nordstern.finance/chains`; see also the [Nordstern docs](https://docs.nordstern.finance/supported-chains).
 
-#### Methods
+## Supported tokens
 
-- `quoteSwidge(options)` - Get a cross-chain swap quote
-- `swidge(options, config?)` - Execute a cross-chain swap
-- `getSwidgeStatus(id, options?)` - Get operation status
-- `getSupportedChains()` - List supported chains
-- `getSupportedTokens(options?)` - List supported tokens
+Any token with on-chain liquidity that Nordstern indexes, passed by contract address. Use `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`, `'native'` or the zero address for the chain's native token. Nordstern has no token list, so `getSupportedTokens()` throws `NotImplementedError`.
 
-#### Inherited from SwidgeProtocol
+## How a swap executes
 
-- `swap(options)` - Swap tokens (delegates to `swidge`)
-- `quoteSwap(options)` - Get a swap quote (delegates to `quoteSwidge`)
-- `bridge(options)` - Bridge a token to a different blockchain (delegates to `swidge`)
-- `quoteBridge(options)` - Get a bridge quote (delegates to `quoteSwidge`)
+1. Fetch a route from `GET /aggregator/{chainId}`.
+2. For an ERC-20 input with too low an allowance: check the fee limits, approve exactly the input amount for the Guard Contract (on Ethereum, a non-zero USDT allowance is reset to 0 first), wait for the approval, and fetch a fresh route.
+3. Check the fee limits and send the swap transaction.
+
+The result `id` is `'<chainId>:<swapTxHash>'`. Approvals appear in `transactions` with type `approval`, the swap with type `source`.
+
+## Status mapping
+
+A Nordstern swap is one same-chain transaction, so the status is read from the chain.
+
+| Chain state | `SwidgeStatus` |
+|---|---|
+| Transaction known, not mined yet | `pending` |
+| Mined, succeeded (output delivered to the recipient) | `completed` |
+| Mined, reverted (input stays in the wallet; gas is spent) | `failed` |
+| Dropped or replaced before being mined | `failed` |
+| Unknown to the network | throws `NoSuchElementError` |
+
+`action-required`, `refund-pending`, `refunded`, `cancelled`, `expired` and `partial` are never returned: a same-chain swap is atomic.
+
+## Fee mapping
+
+| Nordstern cost | `SwidgeFeeType` | Token | `included` | Legacy `bridge`/`quoteBridge` field |
+|---|---|---|---|---|
+| Gas: `gasEstimate × eth_gasPrice` | `network` | native (`0xEeee…`) | `false` | `fee` |
+| Nordstern's 20% share of the convenience fee (zero without one) | `protocol` | output token | `true` | `bridgeFee` |
+| Integrator's 80% share of the convenience fee | `affiliate` | output token | `true` | not visible |
+
+- Nordstern charges no protocol fee of its own, so the `protocol` entry is `0` unless a convenience fee is set. It is always present, so `fees` is never empty.
+- The `network` entry is left out of a quote when no provider is available to price gas (no account and no `provider`).
+- **Positive slippage:** the quoted `toTokenAmount` is also Nordstern's surplus threshold. If a swap executes better than quoted, the recipient receives the quoted amount and Nordstern keeps the surplus above it. The recipient never receives less than `toTokenAmountMin`, which the Guard Contract enforces on-chain. This is not a fee on the quoted amounts, so it is not listed in `fees`.
+- **Fee limits:** the protocol fee is compared with the gross output. The network fee is compared with the input (native input), the output (native output), or converted with Nordstern USD prices (`GET /prices/{chainId}`) and the input token's decimals. If a needed conversion is not available, the swap is rejected with `MaximumFeeExceededError`.
+- The legacy `swap`/`quoteSwap` helpers in the WDK base class add all fee amounts into one `fee`. With a convenience fee, that sum mixes wei with output-token units; use `quoteSwidge` for an itemised breakdown.
+
+## Errors
+
+| Error | When |
+|---|---|
+| `ValueError` | Invalid options, a cross-chain `toChain`, `toTokenAmount` (exact-out), HTTP 400/404, or a JSON 403 from the API. |
+| `InvalidTokenError` | `fromToken` or `toToken` is not an address or native alias. |
+| `AccountRequiredError` | `swidge` without a full wallet account. |
+| `NordsternNoRouteError` (a `SwidgeError`, reason `NO_ROUTE`) | HTTP 422: no route, or the route reverted in simulation. Not retryable with the same inputs. |
+| `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. |
+| `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. |
+| `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. |
+| `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. |
+| `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. |
+
+The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
+
+## Unsupported options
+
+| Option | Behaviour |
+|---|---|
+| `toChain` other than the source chain | `ValueError`. Legacy `bridge`/`quoteBridge` therefore throw too. |
+| `toTokenAmount` (exact-out) | `ValueError` |
+| `refundAddress` | Ignored: a same-chain swap is atomic and never refunds. |
+
+`minAmountOut` is supported: if the route's on-chain minimum is below it, the slippage is tightened and the route fetched again.
+
+## Account support
+
+Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddress` and `sendTransaction`, plus `approve` for ERC-20 inputs; `getAllowance`, `waitForTransaction` and `getTransaction` are used when present, with JSON-RPC fallbacks. ERC-4337 accounts (`@tetherto/wdk-wallet-evm-erc-4337`) are not supported yet.
+
+## Rate limits
+
+The Nordstern API has no fixed rate limit for normal use; automated spam is blocked at the network level. Fetch quotes on user activity rather than on idle polling.
 
 ## Development
 
 ```bash
 npm install
-npm test
-npm run lint
+npm test          # unit tests (mocked API and account)
+npm run lint      # standard
+npm run build:types
+node tests/e2e/live-quote.js   # live quotes against the Nordstern API, no wallet needed
 ```
 
-The type declarations in `types/` are maintained by hand. Update them whenever the public API in `src/` changes, and check them with the `wdk-review-dts` skill from [wdk-agent-skills](https://github.com/tetherto/wdk-agent-skills) (`npx skills add tetherto/wdk-agent-skills`).
+## Security
 
-## Publishing
-
-Publishing a GitHub release runs `.github/workflows/publish.yml`, which publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is needed. One-time setup:
-
-1. Add a `repository` field to `package.json` that matches the GitHub repository.
-2. Publish the first version by hand: `npm publish --access public --tag latest`.
-3. On npmjs.com, add a GitHub Actions trusted publisher to the package with workflow `publish.yml`, environment `npm-publish` and `npm publish` allowed. Publish a release within 2 days, or the trusted publisher expires.
+See [SECURITY.md](SECURITY.md).
 
 ## License
 
