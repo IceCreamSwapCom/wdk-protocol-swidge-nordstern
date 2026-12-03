@@ -38,6 +38,7 @@ export const KNOWN_CHAINS = {
   223: { name: 'B2', nativeToken: 'BTC' },
   8333: { name: 'B3', nativeToken: 'ETH' },
   8453: { name: 'Base', nativeToken: 'ETH' },
+  4663: { name: 'Robinhood Chain', nativeToken: 'ETH' },
   4337: { name: 'Beam', nativeToken: 'BEAM' },
   80094: { name: 'Bera', nativeToken: 'BERA' },
   32520: { name: 'Bitgert', nativeToken: 'BRISE' },
