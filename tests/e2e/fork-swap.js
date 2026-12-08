@@ -18,9 +18,13 @@
 //   node tests/e2e/fork-swap.js                          (FORK_RPC defaults to http://127.0.0.1:8545)
 //
 // A fresh random seed phrase is generated for each run and funded with anvil_setBalance, so no
-// real wallet or key is involved. The script swaps 0.01 ETH to USDC (native input, no approval),
+// real wallet or key is involved. The wallet talks to anvil through a small local proxy that answers
+// eth_maxPriorityFeePerGas and eth_gasPrice like Base mainnet (0.001 gwei tip): anvil's 1 gwei
+// default tip is ~170x Base's, which trips fee limits and gas-price checks in some pools. The script swaps 0.01 ETH to USDC (native input, no approval),
 // then all of that USDC back to ETH (ERC-20 input: approval, fresh route, swap), checks the
 // status and the balances after each swap, and exits non-zero on any failure.
+
+import http from 'node:http'
 
 import WDK from '@tetherto/wdk'
 import WalletManagerEvm from '@tetherto/wdk-wallet-evm'
@@ -31,6 +35,7 @@ const FORK_RPC = process.env.FORK_RPC ?? 'http://127.0.0.1:8545'
 const CHAIN_ID = 8453
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
 const AMOUNT_IN = 10n ** 16n // 0.01 ETH
+const BASE_TIP = 1_000_000n // 0.001 gwei, what Base mainnet answers to eth_maxPriorityFeePerGas
 
 async function rpc (method, params) {
   const response = await fetch(FORK_RPC, {
@@ -57,12 +62,56 @@ async function waitForStatus (nordstern, id) {
   return 'pending'
 }
 
+// Forwards JSON-RPC to anvil, rewriting the two fee suggestions to Base mainnet levels.
+async function startFeeProxy () {
+  const toHex = (n) => '0x' + n.toString(16)
+
+  async function rewrite (call, result) {
+    if (call.method === 'eth_maxPriorityFeePerGas') return toHex(BASE_TIP)
+    if (call.method === 'eth_gasPrice') {
+      const block = await rpc('eth_getBlockByNumber', ['latest', false])
+      return toHex(BigInt(block.baseFeePerGas) + BASE_TIP)
+    }
+    return result
+  }
+
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', async () => {
+      try {
+        const upstream = await fetch(FORK_RPC, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+        const reply = await upstream.json()
+        const calls = JSON.parse(body)
+        if (Array.isArray(reply)) {
+          for (const item of reply) {
+            const call = calls.find(c => c.id === item.id)
+            if (call && item.result !== undefined) item.result = await rewrite(call, item.result)
+          }
+        } else if (reply.result !== undefined) {
+          reply.result = await rewrite(calls, reply.result)
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(reply))
+      } catch (error) {
+        res.writeHead(502)
+        res.end(String(error))
+      }
+    })
+  })
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  return { server, url: `http://127.0.0.1:${server.address().port}` }
+}
+
 const chainId = Number(BigInt(await rpc('eth_chainId', [])))
 check(chainId === CHAIN_ID, `fork chain id is ${CHAIN_ID} (got ${chainId})`)
 console.log('fork block', Number(BigInt(await rpc('eth_blockNumber', []))))
 
+const proxy = await startFeeProxy()
+
 const wdk = new WDK(WDK.getRandomSeedPhrase())
-  .registerWallet('base', WalletManagerEvm, { provider: FORK_RPC })
+  .registerWallet('base', WalletManagerEvm, { provider: proxy.url })
   .registerProtocol('base', 'nordstern', NordsternProtocol, { chainId: CHAIN_ID, maxNetworkFeeBps: 100 })
 
 try {
@@ -104,4 +153,5 @@ try {
   console.log('\nFORK SWAP PASSED')
 } finally {
   wdk.dispose()
+  proxy.server.close()
 }
