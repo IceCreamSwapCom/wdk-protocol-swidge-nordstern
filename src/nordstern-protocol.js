@@ -89,6 +89,7 @@ const DEFAULT_SLIPPAGE = 0.005
 const MAX_CONVENIENCE_FEE = 0.1
 const DEFAULT_APPROVAL_TIMEOUT = 120_000
 const RECEIPT_POLL_INTERVAL = 2_000
+const GAS_LIMIT_BUFFER_PERCENT = 120n
 
 /** Nordstern's share of a convenience fee, in percent. */
 const NORDSTERN_CONVENIENCE_FEE_SHARE = 20n
@@ -278,7 +279,9 @@ export default class NordsternProtocol extends SwidgeProtocol {
     const { hash } = await this._account.sendTransaction({
       to: route.tx.to,
       data: route.tx.data,
-      value: BigInt(route.tx.value ?? 0)
+      value: BigInt(route.tx.value ?? 0),
+      // The Nordstern API asks for a 20% buffer on gasEstimate; an exact estimate can run out of gas.
+      gasLimit: BigInt(route.gasEstimate) * GAS_LIMIT_BUFFER_PERCENT / 100n
     })
 
     transactions.push({ hash, chain: chainId, type: 'source' })

@@ -106,7 +106,13 @@ async function startFeeProxy () {
 
 const chainId = Number(BigInt(await rpc('eth_chainId', [])))
 check(chainId === CHAIN_ID, `fork chain id is ${CHAIN_ID} (got ${chainId})`)
-console.log('fork block', Number(BigInt(await rpc('eth_blockNumber', []))))
+
+// Oracle feeds stop updating on a fork while anvil's clock follows the wall clock, so pools with a
+// staleness check revert after a few seconds. Pin the fork's clock to the fork block, plus 1 s a block.
+const forkBlock = await rpc('eth_getBlockByNumber', ['latest', false])
+await rpc('evm_setNextBlockTimestamp', [Number(BigInt(forkBlock.timestamp)) + 1])
+await rpc('anvil_setBlockTimestampInterval', [1])
+console.log('fork block', Number(BigInt(forkBlock.number)), 'clock pinned to its timestamp')
 
 const proxy = await startFeeProxy()
 
