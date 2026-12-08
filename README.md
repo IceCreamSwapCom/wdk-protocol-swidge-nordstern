@@ -177,6 +177,15 @@ npm run build:types
 node tests/e2e/live-quote.js   # live quotes against the Nordstern API, no wallet needed
 ```
 
+`tests/wdk-core.test.js` loads the module through `@tetherto/wdk` exactly as an app does (`registerWallet`, `registerProtocol`, `getSwidgeProtocol`).
+
+To execute real routes without real funds, swap on a local fork with a throwaway WDK wallet:
+
+```bash
+anvil --fork-url https://mainnet.base.org   # in another terminal
+npm run e2e:fork                            # 0.01 ETH -> USDC, then USDC -> ETH (approval path)
+```
+
 ## Security
 
 See [SECURITY.md](SECURITY.md).
