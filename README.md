@@ -135,17 +135,18 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 
 ## Errors
 
-| Error | When |
-|---|---|
-| `ValueError` | Invalid options, a cross-chain `toChain`, `toTokenAmount` (exact-out), HTTP 400/404, or a JSON 403 from the API. |
-| `InvalidTokenError` | `fromToken` or `toToken` is not an address or native alias. |
-| `AccountRequiredError` | `swidge` without a full wallet account. |
-| `NordsternNoRouteError` (a `SwidgeError`, reason `NO_ROUTE`) | HTTP 422: no route, or the route reverted in simulation. Not retryable with the same inputs. |
-| `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. |
-| `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. |
-| `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. |
-| `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. |
-| `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. |
+| Error | When | What to do |
+|---|---|---|
+| `ValueError` | Invalid options, a cross-chain `toChain`, `toTokenAmount` (exact-out), HTTP 400/404, or a JSON 403 from the API. | Fix the options. For a 404, check the chain against `getSupportedChains()`. |
+| `InvalidTokenError` | `fromToken` or `toToken` is not an address or native alias. | Pass a token contract address, or `'native'` for the native token. |
+| `AccountRequiredError` | `swidge` without a full wallet account. | Create the protocol with a full wallet account, not a read-only one. |
+| `NordsternNoRouteError` (a `SwidgeError`, reason `NO_ROUTE`) | HTTP 422: no route, or the route reverted in simulation. Not retryable with the same inputs. | Try another amount or pair. |
+| `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. | Lower `minAmountOut`, or quote again later. |
+| `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. | Check the approval transaction and the gas balance, then call `swidge` again. |
+| `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. | Raise the limit, swap a larger amount, or retry when gas is cheaper. Without a provider the network fee cannot be checked: pass `provider` or use an account connected to one. |
+| `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. | Retry with backoff. |
+| `ProviderRequiredError` | An RPC read is needed (for example `getSwidgeStatus`) but there is no account and no `provider`. | Pass `provider`, or create the protocol with an account connected to one. |
+| `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. | Check the id. A transaction sent moments ago may not have reached the node yet: poll again shortly. |
 
 The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
 
