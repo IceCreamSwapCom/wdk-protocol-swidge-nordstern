@@ -100,7 +100,7 @@ Any token with on-chain liquidity that Nordstern indexes, passed by contract add
 ## How a swap executes
 
 1. Fetch a route from `GET /aggregator/{chainId}`.
-2. For an ERC-20 input with too low an allowance: check the fee limits, approve exactly the input amount for the Guard Contract (on Ethereum, a non-zero USDT allowance is reset to 0 first), wait for the approval, and fetch a fresh route.
+2. For an ERC-20 input with too low an allowance: check the fee limits, approve exactly the input amount for the Guard Contract (on Ethereum, a non-zero USDT allowance is reset to 0 first), wait for the approval, and fetch a fresh route. The approval covers only this swap, so an ERC-20 input usually needs a new approval each time; native inputs never need one.
 3. Check the fee limits and send the swap transaction.
 
 The result `id` is `'<chainId>:<swapTxHash>'`. Approvals appear in `transactions` with type `approval`, the swap with type `source`.
@@ -129,6 +129,7 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 
 - Nordstern charges no protocol fee of its own, so the `protocol` entry is `0` unless a convenience fee is set. It is always present, so `fees` is never empty.
 - The `network` entry is left out of a quote when no provider is available to price gas (no account and no `provider`).
+- The `network` entry covers the swap transaction only. When an ERC-20 input needs an approval first (see [How a swap executes](#how-a-swap-executes)), that approval's gas is extra: it is not in the quote and not checked against `maxNetworkFeeBps`. An approval typically uses about 45,000–60,000 gas.
 - **Positive slippage:** the quoted `toTokenAmount` is also Nordstern's surplus threshold. If a swap executes better than quoted, the recipient receives the quoted amount and Nordstern keeps the surplus above it. The recipient never receives less than `toTokenAmountMin`, which the Guard Contract enforces on-chain. This is not a fee on the quoted amounts, so it is not listed in `fees`.
 - **Fee limits:** the protocol fee is compared with the gross output. The network fee is compared with the input (native input), the output (native output), or converted with Nordstern USD prices (`GET /prices/{chainId}`) and the input token's decimals. If a needed conversion is not available, the swap is rejected with `MaximumFeeExceededError`.
 - The legacy `swap`/`quoteSwap` helpers in the WDK base class add all fee amounts into one `fee`. With a convenience fee, that sum mixes wei with output-token units; use `quoteSwidge` for an itemised breakdown.
