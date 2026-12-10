@@ -26,7 +26,10 @@ const NATIVE = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' // or 'native'
 
 const wdk = new WDK(seedPhrase)
   .registerWallet('base', WalletManagerEvm, { provider: 'https://mainnet.base.org' })
-  .registerProtocol('base', 'nordstern', NordsternProtocol, { chainId: 8453 })
+  .registerProtocol('base', 'nordstern', NordsternProtocol, {
+    chainId: 8453,
+    referrer: 'https://your-app.example' // your app's URL or name, so Nordstern can attribute your volume
+  })
 
 const account = await wdk.getAccount('base', 0)
 const nordstern = account.getSwidgeProtocol('nordstern')
@@ -82,7 +85,7 @@ const quote = await nordstern.quoteSwidge({ fromToken: 'native', toToken: USDT, 
 | `convenienceFeeRecipient` | `string` | none | Receives the integrator's share of the convenience fee. Required with `convenienceFee`. |
 | `maxNetworkFeeBps` | `number \| bigint` | none | Reject swaps whose gas cost exceeds this many bps of the input. |
 | `maxProtocolFeeBps` | `number \| bigint` | none | Reject swaps whose protocol fee exceeds this many bps of the input. |
-| `referrer` | `string` | `https://wdk.tether.io` | Referer header sent to the Nordstern API to identify the integrator. |
+| `referrer` | `string` | `https://wdk.tether.io` | Referer header sent to the Nordstern API to identify the integrator. Set it to your app's URL or name. |
 | `baseUrl` | `string` | `https://api.nordstern.finance` | Nordstern API base URL. |
 | `timeout` | `number` | `20000` | Nordstern API request timeout, in ms. |
 | `approvalTimeout` | `number` | `120000` | How long to wait for an approval to be mined, in ms. |
