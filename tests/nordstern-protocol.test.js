@@ -21,6 +21,7 @@ import {
   NoSuchElementError,
   NotImplementedError,
   ProviderError,
+  ProviderRequiredError,
   SwapError,
   SwidgeError,
   SwidgeErrorReason,
@@ -687,6 +688,217 @@ describe('NordsternProtocol', () => {
         .rejects.toThrow('same-chain')
       await expect(protocol.bridge({ token: USDC, targetChain: 1, recipient: RECIPIENT, amount: 1n }))
         .rejects.toThrow('same-chain')
+    })
+  })
+
+  describe('error paths and fallbacks', () => {
+    const erc20Route = (overrides = {}) => makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01', value: '0' }, ...overrides })
+
+    test('should reject missing options, a non-string token and invalid amounts or recipients', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
+
+      await expect(protocol.quoteSwidge(null)).rejects.toThrow(ValueError)
+      await expect(protocol.quoteSwidge({ fromToken: 1, toToken: USDC, fromTokenAmount: 1n })).rejects.toThrow(InvalidTokenError)
+      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: '1.5' })).rejects.toThrow('integer amount')
+      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, recipient: '0x1234' })).rejects.toThrow('Invalid recipient')
+    })
+
+    test('should reject negative fee limits in the configuration', () => {
+      expect(() => new NordsternProtocol(undefined, { chainId: CHAIN_ID, maxNetworkFeeBps: -1 })).toThrow(ValueError)
+      expect(() => new NordsternProtocol(undefined, { chainId: CHAIN_ID, maxProtocolFeeBps: 'abc' })).toThrow(ValueError)
+    })
+
+    test('should keep the first route when it already meets minAmountOut', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
+
+      const quote = await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, minAmountOut: 2_985_000_000n })
+
+      expect(quote.toTokenAmountMin).toBe(2_985_000_000n)
+      expect(aggregatorCalls()).toHaveLength(1)
+    })
+
+    test('should throw if the tightened route still misses minAmountOut', async () => {
+      routes = [makeRoute({ minToAmount: '2900000000' }), makeRoute({ minToAmount: '2950000000' })]
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
+
+      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, minAmountOut: 2_990_000_000n }))
+        .rejects.toMatchObject({ reason: SwidgeErrorReason.COULD_NOT_MET_THRESHOLD })
+      expect(aggregatorCalls()).toHaveLength(2)
+    })
+
+    test('should use toAmount as the minimum when the route has no minToAmount', async () => {
+      routes = [makeRoute({ minToAmount: undefined })]
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
+
+      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n }))
+        .resolves.toMatchObject({ toTokenAmountMin: 3_000_000_000n })
+    })
+
+    test('should throw if the account cannot approve an ERC-20 input', async () => {
+      routes = [erc20Route()]
+      const account = makeAccount({ approve: undefined })
+
+      await expect(new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
+        .rejects.toThrow('cannot approve')
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should send a zero value when the route transaction has none', async () => {
+      routes = [makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01' } })]
+      const account = makeAccount({ getAllowance: jest.fn(async () => 10n ** 30n) })
+
+      await new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n })
+
+      expect(account.sendTransaction).toHaveBeenCalledWith(expect.objectContaining({ value: 0n }))
+    })
+
+    test('should read the allowance with eth_call when the account has no getAllowance', async () => {
+      routes = [erc20Route()]
+      const send = makeRpc({ eth_call: () => '0x' + (10n ** 30n).toString(16) })
+      const account = makeAccount({ _provider: { send }, getAllowance: undefined })
+
+      await new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n })
+
+      const data = '0xdd62ed3e' + ADDRESS.slice(2).padStart(64, '0') + GUARD.slice(2).toLowerCase().padStart(64, '0')
+      expect(send).toHaveBeenCalledWith('eth_call', [{ to: WETH, data }, 'latest'])
+      expect(account.approve).not.toHaveBeenCalled()
+    })
+
+    test('should throw if a polled approval receipt shows a revert', async () => {
+      routes = [erc20Route()]
+      const send = makeRpc({ eth_getTransactionReceipt: () => ({ status: '0x0' }) })
+      const account = makeAccount({ _provider: { send }, waitForTransaction: undefined })
+
+      await expect(new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
+        .rejects.toThrow('reverted')
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should throw if a polled approval is not mined within approvalTimeout', async () => {
+      jest.useFakeTimers()
+
+      try {
+        routes = [erc20Route()]
+        const send = makeRpc({ eth_getTransactionReceipt: () => null })
+        const account = makeAccount({ _provider: { send }, waitForTransaction: undefined })
+        const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, approvalTimeout: 3_000 })
+
+        const assertion = expect(protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
+          .rejects.toThrow('not mined within 3000 ms')
+        await jest.advanceTimersByTimeAsync(4_000)
+        await assertion
+
+        expect(send.mock.calls.filter(([method]) => method === 'eth_getTransactionReceipt')).toHaveLength(3)
+        expect(account.sendTransaction).not.toHaveBeenCalled()
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    test('should reject when maxNetworkFeeBps is set but no provider can price gas', async () => {
+      const account = makeAccount({ _provider: undefined })
+
+      await expect(new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 100 })
+        .swidge({ fromToken: NATIVE_TOKEN, toToken: USDC, fromTokenAmount: 10n ** 18n }))
+        .rejects.toThrow('could not be estimated')
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should swap a native output within maxNetworkFeeBps and reject a zero output', async () => {
+      const nativeOut = { src: USDC, dst: NATIVE_TOKEN, fromAmount: '3000000000', minToAmount: '0', tx: { to: GUARD, data: '0x01', value: '0' } }
+      const account = makeAccount({ getAllowance: jest.fn(async () => 10n ** 30n) })
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 100 })
+
+      routes = [makeRoute({ ...nativeOut, toAmount: '1000000000000000000' })]
+      await expect(protocol.swidge({ fromToken: USDC, toToken: NATIVE_TOKEN, fromTokenAmount: 3_000_000_000n })).resolves.toBeDefined()
+
+      routes = [makeRoute({ ...nativeOut, toAmount: '0' })]
+      await expect(protocol.swidge({ fromToken: USDC, toToken: NATIVE_TOKEN, fromTokenAmount: 3_000_000_000n }))
+        .rejects.toThrow(MaximumFeeExceededError)
+    })
+
+    test('should reject when the input token has no USD price', async () => {
+      routes = [makeRoute({ src: USDC, dst: DAI, fromAmount: '3000000000', tx: { to: GUARD, data: '0x01', value: '0' } })]
+      mockApi({ prices: () => jsonResponse(200, { [NATIVE_TOKEN]: 3000 }) })
+      const account = makeAccount({ getAllowance: jest.fn(async () => 10n ** 30n) })
+
+      await expect(new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 100 })
+        .swidge({ fromToken: USDC, toToken: DAI, fromTokenAmount: 3_000_000_000n }))
+        .rejects.toThrow('cannot be checked')
+    })
+
+    test('should throw ProviderRequiredError when a status needs RPC and there is no provider', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
+
+      await expect(protocol.getSwidgeStatus(`${CHAIN_ID}:${TX_HASH}`)).rejects.toThrow(ProviderRequiredError)
+    })
+
+    test('should reject a provider that is neither a URL, EIP-1193 nor send-based', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID, provider: {} })
+
+      await expect(protocol.getSwidgeStatus(`${CHAIN_ID}:${TX_HASH}`)).rejects.toThrow('config.provider must be')
+    })
+
+    test('should throw provider errors when a JSON-RPC URL fails or returns an error', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID, provider: 'https://rpc.example' })
+      const status = () => protocol.getSwidgeStatus(`${CHAIN_ID}:${TX_HASH}`)
+
+      fetchMock.mockImplementation(async () => { throw new TypeError('fetch failed') })
+      await expect(status()).rejects.toMatchObject({ name: 'ProviderError', reason: 'NETWORK_ERROR', message: expect.stringContaining('fetch failed') })
+
+      fetchMock.mockImplementation(async () => { throw 'offline' }) // eslint-disable-line no-throw-literal
+      await expect(status()).rejects.toThrow('offline')
+
+      fetchMock.mockImplementation(async () => jsonResponse(200, { jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'header not found' } }))
+      await expect(status()).rejects.toMatchObject({ name: 'ProviderError', reason: 'INTERNAL_SERVER_ERROR', message: expect.stringContaining('header not found') })
+
+      fetchMock.mockImplementation(async () => jsonResponse(200, { jsonrpc: '2.0', id: 1, error: {} }))
+      await expect(status()).rejects.toThrow('unknown error')
+    })
+
+    test('should map API timeouts, JSON 403s and empty success bodies', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
+      const quote = () => protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
+
+      for (const status of [408, 504]) {
+        mockApi({ aggregator: () => jsonResponse(status) })
+        await expect(quote()).rejects.toMatchObject({ name: 'ProviderError', reason: 'REQUEST_TIMEOUT' })
+      }
+
+      mockApi({ aggregator: () => jsonResponse(403, { error: 'convenienceFee not allowed' }) })
+      await expect(quote()).rejects.toThrow(ValueError)
+
+      mockApi({ aggregator: () => jsonResponse(200) })
+      await expect(quote()).rejects.toThrow('invalid response')
+
+      mockApi({ aggregator: () => { throw 'offline' } }) // eslint-disable-line no-throw-literal
+      await expect(quote()).rejects.toThrow('offline')
+    })
+
+    test('should abort API requests after the timeout', async () => {
+      const { default: NordsternApiClient } = await import('../src/api-client.js')
+      const fetch = jest.fn((url, { signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+      }))
+      const client = new NordsternApiClient({ timeout: 10, fetch })
+
+      await expect(client.getChains()).rejects.toMatchObject({ name: 'ProviderError', reason: 'REQUEST_TIMEOUT' })
+    })
+
+    test('should default the API client to the public API and WDK referrer', async () => {
+      const { default: NordsternApiClient } = await import('../src/api-client.js')
+      await new NordsternApiClient().getChains()
+
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe('https://api.nordstern.finance/chains')
+      expect(init.headers.Referer).toBe('https://wdk.tether.io')
+    })
+
+    test('should name a chain by its id when the API gives no name', async () => {
+      mockApi({ chains: () => jsonResponse(200, { 777777: { ChainID: 777777, RouterAddress: GUARD } }) })
+
+      await expect(new NordsternProtocol().getSupportedChains())
+        .resolves.toEqual([{ id: 777777, name: '777777', type: 'evm', nativeToken: 'NATIVE' }])
     })
   })
 })
