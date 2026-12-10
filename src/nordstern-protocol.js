@@ -872,7 +872,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
 
   /** @private */
   static _lookupPrice (prices, token) {
-    const key = Object.keys(prices ?? {}).find(k => k.toLowerCase() === token.toLowerCase())
+    const key = Object.keys(prices).find(k => k.toLowerCase() === token.toLowerCase())
 
     return key === undefined ? null : prices[key]
   }
