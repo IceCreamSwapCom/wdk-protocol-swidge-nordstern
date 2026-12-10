@@ -159,6 +159,10 @@ The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
 
 `minAmountOut` is supported: if the route's on-chain minimum is below it, the slippage is tightened and the route fetched again.
 
+## Supported WDK versions
+
+Built and tested with `@tetherto/wdk-wallet` 1.0.0-beta.28 (the module requires `^1.0.0-beta.26`), `@tetherto/wdk` 1.0.0-beta.24 and `@tetherto/wdk-wallet-evm` 1.0.0-beta.29.
+
 ## Account support
 
 Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddress` and `sendTransaction`, plus `approve` for ERC-20 inputs; `getAllowance`, `waitForTransaction` and `getTransaction` are used when present, with JSON-RPC fallbacks. ERC-4337 accounts (`@tetherto/wdk-wallet-evm-erc-4337`) are not supported yet.
