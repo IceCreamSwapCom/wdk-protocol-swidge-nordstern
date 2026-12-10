@@ -14,7 +14,24 @@
 
 'use strict'
 
-import { SwidgeProtocol } from '@tetherto/wdk-wallet/protocols'
+import {
+  AccountRequiredError,
+  InvalidTokenError,
+  MaximumFeeExceededError,
+  NoSuchElementError,
+  NotImplementedError,
+  ProviderError,
+  ProviderRequiredError,
+  SwidgeError,
+  SwidgeErrorReason,
+  SwidgeProtocol,
+  ValueError
+} from '@tetherto/wdk-wallet/protocols'
+import { ProviderErrorReason } from '@tetherto/wdk-wallet'
+
+import NordsternApiClient from './api-client.js'
+import { toSupportedChain } from './chains.js'
+import { NordsternApprovalError } from './errors.js'
 
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccount} IWalletAccount */
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccountReadOnly} IWalletAccountReadOnly */
@@ -22,6 +39,8 @@ import { SwidgeProtocol } from '@tetherto/wdk-wallet/protocols'
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeOptions} SwidgeOptions */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeQuote} SwidgeQuote */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeResult} SwidgeResult */
+/** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeFee} SwidgeFee */
+/** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeTransaction} SwidgeTransaction */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeProtocolConfig} SwidgeProtocolConfig */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeStatusOptions} SwidgeStatusOptions */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeStatusResult} SwidgeStatusResult */
@@ -29,98 +48,837 @@ import { SwidgeProtocol } from '@tetherto/wdk-wallet/protocols'
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeSupportedToken} SwidgeSupportedToken */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeSupportedTokensOptions} SwidgeSupportedTokensOptions */
 
+/** @typedef {import('./api-client.js').NordsternRoute} NordsternRoute */
+
 /**
- * @typedef {Object} NordsternProtocolConfig
- * @property {number} [defaultSlippage] - The default slippage tolerance as a decimal (e.g., 0.01 for 1%).
+ * An EIP-1193 provider, or any object with an ethers-style `send(method, params)`.
+ *
+ * @typedef {{ request: (args: { method: string, params?: unknown[] }) => Promise<unknown> } | { send: (method: string, params: unknown[]) => Promise<unknown> }} NordsternRpcProvider
  */
 
+/**
+ * @typedef {Object} NordsternProtocolConfig
+ * @property {number | bigint | string} [chainId] - The EVM chain id to swap on. If omitted, it is read from the provider (`eth_chainId`).
+ * @property {string | NordsternRpcProvider} [provider] - A JSON-RPC URL or provider, used to price gas and look up transactions. Defaults to the account's provider.
+ * @property {number} [defaultSlippage] - The default slippage tolerance as a decimal (e.g. 0.005 for 0.5%). Default: 0.005.
+ * @property {number} [convenienceFee] - An optional fee charged to the user on top of the swap, as a decimal of the output (e.g. 0.005 for 0.5%). At most 0.1. 80% goes to `convenienceFeeRecipient`, 20% to Nordstern.
+ * @property {string} [convenienceFeeRecipient] - The address that receives the integrator's share of the convenience fee. Required when `convenienceFee` is set.
+ * @property {number | bigint} [maxNetworkFeeBps] - The maximum network (gas) fee, in basis points of the input amount.
+ * @property {number | bigint} [maxProtocolFeeBps] - The maximum protocol fee, in basis points of the input amount.
+ * @property {string} [baseUrl] - The Nordstern API base URL. Default: 'https://api.nordstern.finance'.
+ * @property {string} [referrer] - The Referer header sent to the Nordstern API, which identifies the integrator. Default: 'https://wdk.tether.io'.
+ * @property {number} [timeout] - The Nordstern API request timeout, in milliseconds. Default: 20000.
+ * @property {number} [approvalTimeout] - How long to wait for an approval to be mined before the swap, in milliseconds. Default: 120000.
+ */
+
+/** The address the Nordstern API uses for the chain's native token. */
+export const NATIVE_TOKEN = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE'
+
+/** The recipient used for quotes when neither a recipient nor an account is given. Quotes do not depend on it. */
+export const QUOTE_RECIPIENT_PLACEHOLDER = '0x000000000000000000000000000000000000dEaD'
+
+const NATIVE_TOKEN_ALIASES = new Set([
+  'native',
+  '0x0000000000000000000000000000000000000000',
+  NATIVE_TOKEN.toLowerCase()
+])
+
+const USDT_ETHEREUM = '0xdac17f958d2ee523a2206206994597c13d831ec7'
+
+const DEFAULT_SLIPPAGE = 0.005
+const MAX_CONVENIENCE_FEE = 0.1
+const DEFAULT_APPROVAL_TIMEOUT = 120_000
+const RECEIPT_POLL_INTERVAL = 2_000
+const GAS_LIMIT_BUFFER_PERCENT = 120n
+
+/** Nordstern's share of a convenience fee, in percent. */
+const NORDSTERN_CONVENIENCE_FEE_SHARE = 20n
+
+/** Basis points are compared in millionths, so fractional bps caps work with bigint math. */
+const BPS_SCALE = 1_000_000n
+const BPS_DENOMINATOR = 10_000n * BPS_SCALE
+
+const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/
+const TX_HASH_REGEX = /^0x[0-9a-fA-F]{64}$/
+
+/**
+ * WDK swidge protocol for the Nordstern DEX aggregator.
+ *
+ * Supports same-chain, exact-in token swaps on every EVM chain Nordstern serves. Routes are split
+ * across all indexed liquidity, simulated before they are returned, and executed through the
+ * Nordstern Guard Contract, which enforces the minimum output on-chain.
+ *
+ * Cross-chain operations (`toChain` other than the source chain) and exact-out swaps
+ * (`toTokenAmount`) are not supported and throw a {@link ValueError}.
+ *
+ * @extends {SwidgeProtocol}
+ */
 export default class NordsternProtocol extends SwidgeProtocol {
   /**
-   * Creates a new nordstern swidge protocol without binding it to a wallet account.
+   * Creates a new Nordstern swidge protocol without a wallet account (quotes and discovery only).
    *
    * @overload
    * @param {undefined} [account] - The wallet account to use to interact with the protocol.
-   * @param {NordsternProtocolConfig} [config] - The nordstern protocol configuration.
+   * @param {NordsternProtocolConfig} [config] - The Nordstern protocol configuration.
    */
 
   /**
-   * Creates a new read-only nordstern swidge protocol.
+   * Creates a new read-only Nordstern swidge protocol (quotes, status and discovery).
    *
    * @overload
    * @param {IWalletAccountReadOnly} account - The wallet account to use to interact with the protocol.
-   * @param {NordsternProtocolConfig} [config] - The nordstern protocol configuration.
+   * @param {NordsternProtocolConfig} [config] - The Nordstern protocol configuration.
    */
 
   /**
-   * Creates a new nordstern swidge protocol.
+   * Creates a new Nordstern swidge protocol.
    *
    * @overload
    * @param {IWalletAccount} account - The wallet account to use to interact with the protocol.
-   * @param {NordsternProtocolConfig} [config] - The nordstern protocol configuration.
+   * @param {NordsternProtocolConfig} [config] - The Nordstern protocol configuration.
    */
   constructor (account, config = {}) {
     super(account, config)
 
+    NordsternProtocol._validateConfig(config)
+
     /**
-     * The nordstern protocol configuration.
+     * The Nordstern protocol configuration.
      *
      * @protected
      * @type {NordsternProtocolConfig}
      */
     this._config = config
+
+    /**
+     * The Nordstern API client.
+     *
+     * @protected
+     * @type {NordsternApiClient}
+     */
+    this._api = new NordsternApiClient({
+      baseUrl: config.baseUrl,
+      referrer: config.referrer,
+      timeout: config.timeout
+    })
+
+    /** @private */
+    this._chainId = config.chainId != null ? Number(config.chainId) : undefined
+
+    /** @private */
+    this._supportedChains = undefined
   }
 
   /**
-   * Quotes the estimated costs and output of a swidge operation.
-   * Returns a non-binding quote; the actual execution is performed
-   * by {@link swidge}.
+   * Quotes a same-chain, exact-in swap. The quote is non-binding.
+   *
+   * Works without an account. The network fee is included when a provider is available (the
+   * account's, or `config.provider`); without one the fee list holds only the protocol fee.
    *
    * @param {SwidgeOptions} options - The swidge options.
    * @returns {Promise<SwidgeQuote>} The quoted swidge details.
+   * @throws {ValueError} If the options are not valid, or ask for a cross-chain or exact-out operation.
+   * @throws {InvalidTokenError} If the from or to token is not a valid address.
+   * @throws {ProviderError} If the Nordstern API cannot be reached or fails.
+   * @throws {SwidgeError} If no route is found, or `minAmountOut` cannot be met.
    */
   async quoteSwidge (options) {
-    // TODO: Implement protocol-specific swidge fee estimation
+    const chainId = await this._getChainId()
+
+    this._validateOptions(options, chainId)
+
+    const recipient = options.recipient ??
+      (this._account ? await this._account.getAddress() : QUOTE_RECIPIENT_PLACEHOLDER)
+
+    const route = await this._fetchRoute(chainId, options, recipient)
+
+    let networkFee = null
+
+    try {
+      networkFee = await this._estimateNetworkFee(route)
+    } catch {
+      // A quote does not fail because gas could not be priced; the network fee is left out.
+    }
+
+    return {
+      fromTokenAmount: BigInt(route.fromAmount),
+      toTokenAmount: BigInt(route.toAmount),
+      toTokenAmountMin: NordsternProtocol._getMinToAmount(route),
+      fees: this._mapFees(route, chainId, networkFee)
+    }
   }
 
   /**
-   * Executes a swidge operation.
+   * Executes a same-chain, exact-in swap.
+   *
+   * If the input is an ERC-20 token and the Guard Contract's allowance is too low, the method first
+   * approves exactly the input amount and waits for the approval to be mined, then fetches a fresh
+   * route and sends the swap. Fee limits are checked before the approval and again before the swap.
    *
    * @param {SwidgeOptions} options - The swidge options.
-   * @param {SwidgeProtocolConfig} [config] - Optional provider-specific execution configuration.
-   * @returns {Promise<SwidgeResult>} The swidge execution result.
+   * @param {SwidgeProtocolConfig} [config] - Per-call overrides of `maxNetworkFeeBps` and `maxProtocolFeeBps`.
+   * @returns {Promise<SwidgeResult>} The swidge execution result. Its id is `'<chainId>:<swapTxHash>'`.
+   * @throws {AccountRequiredError} If the protocol was not created with a full wallet account.
+   * @throws {ValueError} If the options are not valid, or ask for a cross-chain or exact-out operation.
+   * @throws {InvalidTokenError} If the from or to token is not a valid address.
+   * @throws {ProviderError} If the Nordstern API or the RPC provider fails.
+   * @throws {MaximumFeeExceededError} If a fee exceeds `maxNetworkFeeBps` or `maxProtocolFeeBps`, or cannot be checked against it.
+   * @throws {SwidgeError} If no route is found, `minAmountOut` cannot be met, or the approval fails.
    */
-  async swidge (options, config) {
-    // TODO: Implement protocol-specific swidge
+  async swidge (options, config = {}) {
+    if (!this._account || typeof this._account.sendTransaction !== 'function') {
+      throw new AccountRequiredError('Executing a Nordstern swap requires a full wallet account; this protocol was created with a read-only account or none.')
+    }
+
+    const chainId = await this._getChainId()
+
+    this._validateOptions(options, chainId)
+
+    const limits = { ...this._config, ...config }
+    const address = await this._account.getAddress()
+    const recipient = options.recipient ?? address
+
+    /** @type {SwidgeTransaction[]} */
+    const transactions = []
+
+    let route = await this._fetchRoute(chainId, options, recipient)
+
+    if (!NordsternProtocol._isNative(route.src)) {
+      const spender = route.tx.to
+      const amount = BigInt(route.fromAmount)
+      const allowance = await this._getAllowance(route.src, spender, address)
+
+      if (allowance < amount) {
+        // Do not spend gas on an approval for a swap the fee limits would reject anyway.
+        await this._assertFeeLimits(route, chainId, await this._estimateNetworkFee(route), limits)
+
+        if (typeof this._account.approve !== 'function') {
+          throw new ValueError('The wallet account cannot approve ERC-20 tokens, which this swap requires.')
+        }
+
+        // USDT on Ethereum rejects changing a non-zero allowance to another non-zero value.
+        if (chainId === 1 && route.src.toLowerCase() === USDT_ETHEREUM && allowance > 0n) {
+          const reset = await this._account.approve({ token: route.src, spender, amount: 0n })
+          transactions.push({ hash: reset.hash, chain: chainId, type: 'approval' })
+          await this._waitForApproval(reset.hash)
+        }
+
+        const approval = await this._account.approve({ token: route.src, spender, amount })
+        transactions.push({ hash: approval.hash, chain: chainId, type: 'approval' })
+        await this._waitForApproval(approval.hash)
+
+        // The approval took at least a block; refresh the route so the swap is not stale.
+        route = await this._fetchRoute(chainId, options, recipient)
+      }
+    }
+
+    const networkFee = await this._estimateNetworkFee(route)
+
+    await this._assertFeeLimits(route, chainId, networkFee, limits)
+
+    const { hash } = await this._account.sendTransaction({
+      to: route.tx.to,
+      data: route.tx.data,
+      value: BigInt(route.tx.value ?? 0),
+      // The Nordstern API asks for a 20% buffer on gasEstimate; an exact estimate can run out of gas.
+      gasLimit: BigInt(route.gasEstimate) * GAS_LIMIT_BUFFER_PERCENT / 100n
+    })
+
+    transactions.push({ hash, chain: chainId, type: 'source' })
+
+    return {
+      id: `${chainId}:${hash}`,
+      hash,
+      fees: this._mapFees(route, chainId, networkFee),
+      transactions,
+      fromTokenAmount: BigInt(route.fromAmount),
+      toTokenAmount: BigInt(route.toAmount),
+      toTokenAmountMin: NordsternProtocol._getMinToAmount(route)
+    }
   }
 
   /**
-   * Retrieves the current status of an in-flight swidge.
+   * Returns the status of a swap sent by {@link swidge}.
    *
-   * @param {string} id - The swidge execution identifier returned by swidge.
-   * @param {SwidgeStatusOptions} [options] - Optional hints to assist provider lookups.
-   * @returns {Promise<SwidgeStatusResult>} The current swidge status.
-   * @throws {Error} If the id is invalid, or no swidge exists with the given identifier.
+   * A Nordstern swap is a single same-chain transaction, so the status is read from the chain:
+   * `pending` until it is mined, then `completed` (output delivered) or `failed` (reverted or dropped).
+   *
+   * @param {string} id - The id returned by {@link swidge} (`'<chainId>:<txHash>'`), or a bare transaction hash.
+   * @param {SwidgeStatusOptions} [options] - `fromChain` is used when `id` is a bare transaction hash.
+   * @returns {Promise<SwidgeStatusResult>} The current status.
+   * @throws {ValueError} If the id is not valid, or names a chain other than this protocol's.
+   * @throws {NoSuchElementError} If the network has no transaction with this hash.
+   * @throws {ProviderRequiredError} If neither the account nor the configuration provides an RPC provider.
    */
-  async getSwidgeStatus (id, options) {
-    // TODO: Implement protocol-specific swidge status fetching
+  async getSwidgeStatus (id, options = {}) {
+    if (typeof id !== 'string' || id.length === 0) {
+      throw new ValueError('Invalid swidge id: expected \'<chainId>:<txHash>\' or a transaction hash.')
+    }
+
+    const separator = id.indexOf(':')
+    const hash = separator === -1 ? id : id.slice(separator + 1)
+    const idChain = separator === -1 ? options.fromChain : id.slice(0, separator)
+
+    if (!TX_HASH_REGEX.test(hash)) {
+      throw new ValueError(`Invalid transaction hash in swidge id: '${hash}'.`)
+    }
+
+    const chainId = await this._getChainId()
+
+    if (idChain != null && Number(idChain) !== chainId) {
+      throw new ValueError(`Swidge id '${id}' is on chain ${idChain}, but this protocol is bound to chain ${chainId}.`)
+    }
+
+    /** @type {SwidgeTransaction[]} */
+    const transactions = [{ hash, chain: chainId, type: 'source' }]
+
+    if (this._account && typeof this._account.getTransaction === 'function') {
+      // Throws NoSuchElementError when the network has no such transaction.
+      const transaction = await this._account.getTransaction(hash)
+
+      if (transaction.finality === 'pending') return { status: 'pending', transactions }
+      if (transaction.finality === 'dropped') return { status: 'failed', transactions }
+
+      return { status: transaction.success ? 'completed' : 'failed', transactions }
+    }
+
+    const receipt = await this._rpc('eth_getTransactionReceipt', [hash])
+
+    if (receipt) {
+      return { status: BigInt(receipt.status) === 1n ? 'completed' : 'failed', transactions }
+    }
+
+    const transaction = await this._rpc('eth_getTransactionByHash', [hash])
+
+    if (!transaction) {
+      throw new NoSuchElementError(`No transaction found for '${hash}'.`)
+    }
+
+    return { status: 'pending', transactions }
   }
 
   /**
-   * Retrieves the chains supported by the provider for swidge operations.
+   * Returns the chains Nordstern serves, fetched from the Nordstern API and cached per instance.
    *
    * @returns {Promise<SwidgeSupportedChain[]>} The supported chains.
+   * @throws {ProviderError} If the Nordstern API cannot be reached or fails.
    */
   async getSupportedChains () {
-    // TODO: Implement protocol-specific supported chains fetching
+    if (!this._supportedChains) {
+      const raw = await this._api.getChains()
+
+      this._supportedChains = Object.values(raw)
+        .map(toSupportedChain)
+        .sort((a, b) => a.name.localeCompare(b.name))
+    }
+
+    return this._supportedChains.map(chain => ({ ...chain }))
   }
 
   /**
-   * Retrieves the tokens supported by the provider for swidge operations.
+   * Not implemented: Nordstern routes any token with indexed liquidity by its address and has no
+   * token list. Pass token addresses directly to {@link quoteSwidge} and {@link swidge}.
    *
-   * @param {SwidgeSupportedTokensOptions} [options] - Optional filters for chain- or route-scoped token discovery.
-   * @returns {Promise<SwidgeSupportedToken[]>} The supported tokens.
+   * @param {SwidgeSupportedTokensOptions} [options] - Unused.
+   * @returns {Promise<SwidgeSupportedToken[]>} Never returns.
+   * @throws {NotImplementedError} Always.
    */
   async getSupportedTokens (options) {
-    // TODO: Implement protocol-specific supported tokens fetching
+    throw new NotImplementedError('getSupportedTokens(options)')
+  }
+
+  /**
+   * Validates the options of a quote or swap.
+   *
+   * @protected
+   * @param {SwidgeOptions} options - The swidge options.
+   * @param {number} chainId - The chain id the protocol is bound to.
+   * @throws {ValueError} If the options are not valid.
+   */
+  _validateOptions (options, chainId) {
+    if (!options || typeof options !== 'object') {
+      throw new ValueError('Swidge options are required.')
+    }
+
+    if (options.toChain != null && Number(options.toChain) !== chainId) {
+      throw new ValueError(`Nordstern only supports same-chain swaps: toChain (${options.toChain}) must equal the source chain (${chainId}).`)
+    }
+
+    if (options.toTokenAmount != null) {
+      throw new ValueError('Nordstern only supports exact-in swaps: pass fromTokenAmount instead of toTokenAmount.')
+    }
+
+    if (options.fromTokenAmount == null) {
+      throw new ValueError('fromTokenAmount is required.')
+    }
+
+    if (NordsternProtocol._toBigInt(options.fromTokenAmount, 'fromTokenAmount') <= 0n) {
+      throw new ValueError('fromTokenAmount must be greater than zero.')
+    }
+
+    if (options.recipient != null && !ADDRESS_REGEX.test(options.recipient)) {
+      throw new ValueError(`Invalid recipient address: '${options.recipient}'.`)
+    }
+
+    if (options.slippage != null) {
+      NordsternProtocol._validateSlippage(options.slippage, 'slippage')
+    }
+
+    if (options.minAmountOut != null) {
+      NordsternProtocol._toBigInt(options.minAmountOut, 'minAmountOut')
+    }
+  }
+
+  /**
+   * Fetches a route, tightening the slippage if needed so the on-chain minimum meets `minAmountOut`.
+   *
+   * @protected
+   * @param {number} chainId - The chain id.
+   * @param {SwidgeOptions} options - The swidge options.
+   * @param {string} recipient - The output recipient.
+   * @returns {Promise<NordsternRoute>} The route.
+   */
+  async _fetchRoute (chainId, options, recipient) {
+    const params = {
+      src: NordsternProtocol._normalizeToken(options.fromToken, 'fromToken'),
+      dst: NordsternProtocol._normalizeToken(options.toToken, 'toToken'),
+      amount: BigInt(options.fromTokenAmount).toString(),
+      recipient
+    }
+
+    if (this._config.convenienceFee) {
+      params.convenienceFee = NordsternProtocol._toPercent(this._config.convenienceFee)
+      params.convenienceFeeRecipient = this._config.convenienceFeeRecipient
+    }
+
+    const slippage = options.slippage ?? this._config.defaultSlippage ?? DEFAULT_SLIPPAGE
+
+    let route = await this._api.getRoute(chainId, { ...params, slippage: NordsternProtocol._toPercent(slippage) })
+
+    if (options.minAmountOut == null) return route
+
+    const minAmountOut = BigInt(options.minAmountOut)
+
+    if (NordsternProtocol._getMinToAmount(route) >= minAmountOut) return route
+
+    const toAmount = BigInt(route.toAmount)
+
+    if (toAmount < minAmountOut) {
+      throw new SwidgeError(
+        `The best route returns ${toAmount}, below minAmountOut (${minAmountOut}).`,
+        { reason: SwidgeErrorReason.COULD_NOT_MET_THRESHOLD }
+      )
+    }
+
+    // The largest slippage whose on-chain minimum still meets minAmountOut, rounded down to 1e-6.
+    const tightened = Number((toAmount - minAmountOut) * 1_000_000n / toAmount) / 1_000_000
+
+    route = await this._api.getRoute(chainId, { ...params, slippage: NordsternProtocol._toPercent(tightened) })
+
+    if (NordsternProtocol._getMinToAmount(route) < minAmountOut) {
+      throw new SwidgeError(
+        `The route's guaranteed minimum (${NordsternProtocol._getMinToAmount(route)}) is below minAmountOut (${minAmountOut}).`,
+        { reason: SwidgeErrorReason.COULD_NOT_MET_THRESHOLD }
+      )
+    }
+
+    return route
+  }
+
+  /**
+   * Maps a route to the itemised swidge fees.
+   *
+   * - `network`: gas, `gasEstimate × eth_gasPrice`, in the native token (left out when it cannot be priced).
+   * - `protocol`: Nordstern's 20% share of the convenience fee, or zero without one, in the output token.
+   * - `affiliate`: the integrator's 80% share of the convenience fee, in the output token.
+   *
+   * @protected
+   * @param {NordsternRoute} route - The route.
+   * @param {number} chainId - The chain id.
+   * @param {bigint | null} networkFee - The network fee in wei, or null if unknown.
+   * @returns {SwidgeFee[]} The fees.
+   */
+  _mapFees (route, chainId, networkFee) {
+    /** @type {SwidgeFee[]} */
+    const fees = []
+
+    if (networkFee != null) {
+      fees.push({
+        type: 'network',
+        amount: networkFee,
+        token: NATIVE_TOKEN,
+        chain: chainId,
+        included: false,
+        description: 'Estimated gas cost of the swap transaction, paid in the native token.'
+      })
+    }
+
+    const convenienceFee = BigInt(route.convenienceFeeAmount ?? 0)
+    const nordsternShare = convenienceFee * NORDSTERN_CONVENIENCE_FEE_SHARE / 100n
+
+    fees.push({
+      type: 'protocol',
+      amount: nordsternShare,
+      token: route.dst,
+      chain: chainId,
+      included: true,
+      description: convenienceFee > 0n
+        ? 'Nordstern\'s 20% share of the convenience fee, already deducted from the output.'
+        : 'Nordstern charges no protocol fee.'
+    })
+
+    if (convenienceFee > 0n) {
+      fees.push({
+        type: 'affiliate',
+        amount: convenienceFee - nordsternShare,
+        token: route.dst,
+        chain: chainId,
+        included: true,
+        description: 'Convenience fee paid to the integrator\'s fee recipient, already deducted from the output.'
+      })
+    }
+
+    return fees
+  }
+
+  /**
+   * Checks the network and protocol fees against the configured limits, in basis points of the input.
+   *
+   * The protocol fee is in the output token, so it is compared with the gross output. The network
+   * fee is in the native token: it is compared directly when the input or output is the native
+   * token, and otherwise converted with Nordstern USD prices. When a needed conversion is not
+   * available the swap is rejected.
+   *
+   * @protected
+   * @param {NordsternRoute} route - The route.
+   * @param {number} chainId - The chain id.
+   * @param {bigint | null} networkFee - The network fee in wei, or null if unknown.
+   * @param {SwidgeProtocolConfig} limits - The fee limits.
+   * @throws {MaximumFeeExceededError} If a limit is exceeded or cannot be checked.
+   */
+  async _assertFeeLimits (route, chainId, networkFee, limits) {
+    const { maxNetworkFeeBps, maxProtocolFeeBps } = limits
+
+    const fromAmount = BigInt(route.fromAmount)
+    const convenienceFee = BigInt(route.convenienceFeeAmount ?? 0)
+    const grossOutput = BigInt(route.toAmount) + convenienceFee
+
+    if (maxProtocolFeeBps != null) {
+      const protocolFee = convenienceFee * NORDSTERN_CONVENIENCE_FEE_SHARE / 100n
+
+      if (NordsternProtocol._exceedsBps(protocolFee, grossOutput, maxProtocolFeeBps)) {
+        throw new MaximumFeeExceededError(`The protocol fee exceeds maxProtocolFeeBps (${maxProtocolFeeBps}).`)
+      }
+    }
+
+    if (maxNetworkFeeBps == null) return
+
+    if (networkFee == null) {
+      throw new MaximumFeeExceededError('The network fee could not be estimated, so maxNetworkFeeBps cannot be checked.')
+    }
+
+    if (NordsternProtocol._isNative(route.src)) {
+      if (NordsternProtocol._exceedsBps(networkFee, fromAmount, maxNetworkFeeBps)) {
+        throw new MaximumFeeExceededError(`The network fee exceeds maxNetworkFeeBps (${maxNetworkFeeBps}).`)
+      }
+
+      return
+    }
+
+    if (NordsternProtocol._isNative(route.dst)) {
+      if (NordsternProtocol._exceedsBps(networkFee, grossOutput, maxNetworkFeeBps)) {
+        throw new MaximumFeeExceededError(`The network fee exceeds maxNetworkFeeBps (${maxNetworkFeeBps}).`)
+      }
+
+      return
+    }
+
+    let ratio
+
+    try {
+      const [prices, decimals] = await Promise.all([
+        this._api.getPrices(chainId, [NATIVE_TOKEN, route.src]),
+        this._getDecimals(route.src)
+      ])
+
+      const nativePrice = NordsternProtocol._lookupPrice(prices, NATIVE_TOKEN)
+      const inputPrice = NordsternProtocol._lookupPrice(prices, route.src)
+
+      if (!(nativePrice > 0) || !(inputPrice > 0)) throw new Error('missing price')
+
+      const feeUsd = Number(networkFee) / 1e18 * nativePrice
+      const inputUsd = Number(fromAmount) / 10 ** decimals * inputPrice
+
+      ratio = feeUsd / inputUsd
+    } catch (error) {
+      throw new MaximumFeeExceededError('The network fee could not be converted into the input token, so maxNetworkFeeBps cannot be checked.', { cause: error })
+    }
+
+    if (ratio * 10_000 > Number(maxNetworkFeeBps)) {
+      throw new MaximumFeeExceededError(`The network fee exceeds maxNetworkFeeBps (${maxNetworkFeeBps}).`)
+    }
+  }
+
+  /**
+   * Estimates the network fee of a route: its gas estimate times the current gas price.
+   *
+   * @protected
+   * @param {NordsternRoute} route - The route.
+   * @returns {Promise<bigint | null>} The fee in wei, or null when no provider is available.
+   */
+  async _estimateNetworkFee (route) {
+    if (!this._getProvider()) return null
+
+    const gasPrice = BigInt(await this._rpc('eth_gasPrice', []))
+
+    return BigInt(route.gasEstimate) * gasPrice
+  }
+
+  /**
+   * Returns the ERC-20 allowance of an owner towards a spender.
+   *
+   * @protected
+   * @param {string} token - The token address.
+   * @param {string} spender - The spender address.
+   * @param {string} owner - The owner address.
+   * @returns {Promise<bigint>} The allowance.
+   */
+  async _getAllowance (token, spender, owner) {
+    if (typeof this._account.getAllowance === 'function') {
+      return BigInt(await this._account.getAllowance(token, spender))
+    }
+
+    // allowance(address,address)
+    const data = '0xdd62ed3e' + NordsternProtocol._encodeAddress(owner) + NordsternProtocol._encodeAddress(spender)
+    const result = await this._rpc('eth_call', [{ to: token, data }, 'latest'])
+
+    return BigInt(result)
+  }
+
+  /**
+   * Returns the decimals of an ERC-20 token.
+   *
+   * @protected
+   * @param {string} token - The token address.
+   * @returns {Promise<number>} The decimals.
+   */
+  async _getDecimals (token) {
+    // decimals()
+    const result = await this._rpc('eth_call', [{ to: token, data: '0x313ce567' }, 'latest'])
+
+    return Number(BigInt(result))
+  }
+
+  /**
+   * Waits until an approval transaction is mined and checks that it succeeded.
+   *
+   * @protected
+   * @param {string} hash - The approval transaction hash.
+   * @throws {NordsternApprovalError} If the approval reverted or was dropped.
+   */
+  async _waitForApproval (hash) {
+    const timeout = this._config.approvalTimeout ?? DEFAULT_APPROVAL_TIMEOUT
+
+    if (typeof this._account.waitForTransaction === 'function') {
+      const transaction = await this._account.waitForTransaction(hash, { timeout })
+
+      if (transaction.finality === 'dropped' || transaction.success === false) {
+        throw new NordsternApprovalError(`The approval transaction '${hash}' failed.`)
+      }
+
+      return
+    }
+
+    const deadline = Date.now() + timeout
+
+    while (true) {
+      const receipt = await this._rpc('eth_getTransactionReceipt', [hash])
+
+      if (receipt) {
+        if (BigInt(receipt.status) !== 1n) {
+          throw new NordsternApprovalError(`The approval transaction '${hash}' reverted.`)
+        }
+
+        return
+      }
+
+      if (Date.now() >= deadline) {
+        throw new NordsternApprovalError(`The approval transaction '${hash}' was not mined within ${timeout} ms.`)
+      }
+
+      await new Promise(resolve => setTimeout(resolve, RECEIPT_POLL_INTERVAL))
+    }
+  }
+
+  /**
+   * Returns the chain id: the configured one, or the provider's.
+   *
+   * @protected
+   * @returns {Promise<number>} The chain id.
+   * @throws {ValueError} If no chain id is configured and no provider is available.
+   */
+  async _getChainId () {
+    if (this._chainId === undefined) {
+      if (!this._getProvider()) {
+        throw new ValueError('Set config.chainId, or create the protocol with an account connected to a provider.')
+      }
+
+      this._chainId = Number(BigInt(await this._rpc('eth_chainId', [])))
+    }
+
+    return this._chainId
+  }
+
+  /** @private */
+  _getProvider () {
+    return this._config.provider ?? this._account?._provider
+  }
+
+  /**
+   * Sends a JSON-RPC request to the configured provider, or else the account's.
+   *
+   * @protected
+   * @param {string} method - The JSON-RPC method.
+   * @param {unknown[]} params - The parameters.
+   * @returns {Promise<any>} The result.
+   * @throws {ProviderRequiredError} If no provider is available.
+   * @throws {ProviderError} If the request fails.
+   */
+  async _rpc (method, params) {
+    const provider = this._getProvider()
+
+    if (!provider) {
+      throw new ProviderRequiredError(`'${method}' needs an RPC provider: pass config.provider or an account connected to a provider.`)
+    }
+
+    if (typeof provider === 'string') {
+      let body
+
+      try {
+        const response = await (globalThis.fetch)(provider, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+        })
+
+        body = await response.json()
+      } catch (error) {
+        throw new ProviderError(`The RPC request '${method}' failed: ${error?.message ?? error}`, { reason: ProviderErrorReason.NETWORK_ERROR, cause: error })
+      }
+
+      if (body?.error) {
+        throw new ProviderError(`The RPC request '${method}' failed: ${body.error.message ?? 'unknown error'}`, { reason: ProviderErrorReason.INTERNAL_SERVER_ERROR })
+      }
+
+      return body?.result
+    }
+
+    if (typeof provider.request === 'function') {
+      return await provider.request({ method, params })
+    }
+
+    if (typeof provider.send === 'function') {
+      return await provider.send(method, params)
+    }
+
+    throw new ValueError('config.provider must be a JSON-RPC URL, an EIP-1193 provider, or expose send(method, params).')
+  }
+
+  /** @private */
+  static _validateConfig (config) {
+    if (config.chainId != null && !(Number(config.chainId) > 0)) {
+      throw new ValueError(`Invalid chainId: '${config.chainId}'.`)
+    }
+
+    if (config.defaultSlippage != null) {
+      NordsternProtocol._validateSlippage(config.defaultSlippage, 'defaultSlippage')
+    }
+
+    if (config.convenienceFee != null) {
+      const fee = config.convenienceFee
+
+      if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0 || fee > MAX_CONVENIENCE_FEE) {
+        throw new ValueError(`convenienceFee must be a number between 0 and ${MAX_CONVENIENCE_FEE} (10%).`)
+      }
+
+      if (fee > 0 && !ADDRESS_REGEX.test(config.convenienceFeeRecipient ?? '')) {
+        throw new ValueError('convenienceFeeRecipient must be a valid address when convenienceFee is set.')
+      }
+    }
+
+    for (const key of ['maxNetworkFeeBps', 'maxProtocolFeeBps']) {
+      if (config[key] != null && !(Number(config[key]) >= 0)) {
+        throw new ValueError(`${key} must be a non-negative number.`)
+      }
+    }
+  }
+
+  /** @private */
+  static _validateSlippage (slippage, name) {
+    if (typeof slippage !== 'number' || !Number.isFinite(slippage) || slippage < 0 || slippage >= 1) {
+      throw new ValueError(`${name} must be a decimal between 0 and 1 (e.g. 0.005 for 0.5%).`)
+    }
+  }
+
+  /** @private */
+  static _normalizeToken (token, name) {
+    if (typeof token !== 'string') {
+      throw new InvalidTokenError(`${name} is required.`)
+    }
+
+    if (NATIVE_TOKEN_ALIASES.has(token.toLowerCase())) return NATIVE_TOKEN
+
+    if (!ADDRESS_REGEX.test(token)) {
+      throw new InvalidTokenError(`${name} is not a valid token address: '${token}'.`)
+    }
+
+    return token
+  }
+
+  /** @private */
+  static _isNative (token) {
+    return typeof token === 'string' && NATIVE_TOKEN_ALIASES.has(token.toLowerCase())
+  }
+
+  /** @private */
+  static _toBigInt (value, name) {
+    try {
+      return BigInt(value)
+    } catch {
+      throw new ValueError(`${name} must be an integer amount in base units.`)
+    }
+  }
+
+  /** @private Converts a decimal fraction to the percent string the Nordstern API expects. */
+  static _toPercent (fraction) {
+    return String(Number((fraction * 100).toFixed(6)))
+  }
+
+  /** @private */
+  static _getMinToAmount (route) {
+    if (route.minToAmount != null) return BigInt(route.minToAmount)
+
+    return BigInt(route.toAmount)
+  }
+
+  /** @private True if amount / base is above maxBps basis points. */
+  static _exceedsBps (amount, base, maxBps) {
+    if (base <= 0n) return amount > 0n
+
+    const scaledMax = BigInt(Math.floor(Number(maxBps) * Number(BPS_SCALE)))
+
+    return amount * BPS_DENOMINATOR > scaledMax * base
+  }
+
+  /** @private */
+  static _lookupPrice (prices, token) {
+    const key = Object.keys(prices ?? {}).find(k => k.toLowerCase() === token.toLowerCase())
+
+    return key === undefined ? null : prices[key]
+  }
+
+  /** @private */
+  static _encodeAddress (address) {
+    return address.toLowerCase().replace(/^0x/, '').padStart(64, '0')
   }
 }
