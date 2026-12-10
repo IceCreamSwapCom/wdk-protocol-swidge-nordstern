@@ -167,6 +167,15 @@ Built and tested with `@tetherto/wdk-wallet` 1.0.0-beta.28 (the module requires 
 
 Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddress` and `sendTransaction`, plus `approve` for ERC-20 inputs; `getAllowance`, `waitForTransaction` and `getTransaction` are used when present, with JSON-RPC fallbacks. ERC-4337 accounts (`@tetherto/wdk-wallet-evm-erc-4337`) are not supported yet.
 
+## Known limitations
+
+- Same-chain, exact-in swaps only: cross-chain operations and exact-out swaps throw (see [Unsupported options](#unsupported-options)).
+- ERC-4337 accounts are not supported yet.
+- `getSupportedTokens()` throws `NotImplementedError`: Nordstern has no token list, and any token with indexed liquidity can be swapped.
+- The `network` fee covers the swap transaction only. The gas of an ERC-20 approval is extra and is not checked against `maxNetworkFeeBps`.
+- No testnet integration tests: Nordstern is not deployed on testnets. The swap path is tested on a local Base mainnet fork (`npm run e2e:fork`) and against the live API (`tests/e2e/live-quote.js`).
+- Chains the API serves but this version does not know yet are listed with the API's chain name and `'NATIVE'` as the native token symbol.
+
 ## Rate limits
 
 The Nordstern API has no fixed rate limit for normal use; automated spam is blocked at the network level. Fetch quotes on user activity rather than on idle polling.
