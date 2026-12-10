@@ -174,12 +174,14 @@ npm install
 npm test          # unit tests (mocked API and account)
 npm run lint      # standard
 npm run build:types
-node tests/e2e/live-quote.js   # live quotes against the Nordstern API, no wallet needed
+node tests/e2e/live-quote.js   # live quotes on Base and Arbitrum, no wallet needed
 ```
+
+**Real funds:** with `E2E_SWAP=1` and `WDK_SEED_PHRASE` set, `live-quote.js` also sends two real swaps on Base mainnet from account 0 of that seed phrase (0.0001 ETH to USDC, then the USDC back). Use a throwaway wallet holding only a little ETH, and set the variables in your own shell; never commit them. `E2E_RPC` overrides the Base RPC URL.
 
 `tests/wdk-core.test.js` loads the module through `@tetherto/wdk` exactly as an app does (`registerWallet`, `registerProtocol`, `getSwidgeProtocol`).
 
-To execute real routes without real funds, swap on a local fork with a throwaway WDK wallet:
+To execute real routes without real funds, swap on a local fork with a throwaway WDK wallet (`FORK_RPC` overrides the fork URL, default `http://127.0.0.1:8545`):
 
 ```bash
 anvil --fork-url https://mainnet.base.org   # in another terminal
