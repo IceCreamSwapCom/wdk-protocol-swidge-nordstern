@@ -86,6 +86,7 @@ const quote = await nordstern.quoteSwidge({ fromToken: 'native', toToken: USDT, 
 | `baseUrl` | `string` | `https://api.nordstern.finance` | Nordstern API base URL. |
 | `timeout` | `number` | `20000` | Nordstern API request timeout, in ms. |
 | `approvalTimeout` | `number` | `120000` | How long to wait for an approval to be mined, in ms. |
+| `skipApproval` | `boolean` | `false` | Never send ERC-20 approvals, for apps that approve the Guard Contract themselves. A too-low allowance throws `NordsternInsufficientAllowanceError` before anything is sent. |
 
 `maxNetworkFeeBps` and `maxProtocolFeeBps` can also be passed per call as the second argument of `swidge`, which overrides the protocol configuration.
 
@@ -100,7 +101,7 @@ Any token with on-chain liquidity that Nordstern indexes, passed by contract add
 ## How a swap executes
 
 1. Fetch a route from `GET /aggregator/{chainId}`.
-2. For an ERC-20 input with too low an allowance: check the fee limits, approve exactly the input amount for the Guard Contract (on Ethereum, a non-zero USDT allowance is reset to 0 first), wait for the approval, and fetch a fresh route. The approval covers only this swap, so an ERC-20 input usually needs a new approval each time; native inputs never need one.
+2. For an ERC-20 input with too low an allowance: check the fee limits, approve exactly the input amount for the Guard Contract (on Ethereum, a non-zero USDT allowance is reset to 0 first), wait for the approval, and fetch a fresh route (with `skipApproval`, throw `NordsternInsufficientAllowanceError` instead, without sending anything). The approval covers only this swap, so an ERC-20 input usually needs a new approval each time; native inputs never need one.
 3. Check the fee limits and send the swap transaction.
 
 The result `id` is `'<chainId>:<swapTxHash>'`. Approvals appear in `transactions` with type `approval`, the swap with type `source`.
@@ -144,6 +145,7 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 | `NordsternNoRouteError` (a `SwidgeError`, reason `NO_ROUTE`) | HTTP 422: no route, or the route reverted in simulation. Not retryable with the same inputs. |
 | `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. |
 | `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. |
+| `NordsternInsufficientAllowanceError` (a `SwidgeError`, reason `INSUFFICIENT_ALLOWANCE`) | `skipApproval` is set and the allowance is lower than the input. Has `spender`, `allowance` and `required`. Nothing was sent. |
 | `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. |
 | `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. |
 | `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. |

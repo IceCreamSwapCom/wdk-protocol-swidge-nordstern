@@ -30,7 +30,11 @@ export const NordsternErrorReason = {
   /**
    * The ERC-20 approval transaction that precedes the swap reverted or was dropped.
    */
-  APPROVAL_FAILED: 'APPROVAL_FAILED'
+  APPROVAL_FAILED: 'APPROVAL_FAILED',
+  /**
+   * `skipApproval` is set and the wallet has not approved enough of the input token for the swap.
+   */
+  INSUFFICIENT_ALLOWANCE: 'INSUFFICIENT_ALLOWANCE'
 }
 
 /**
@@ -65,5 +69,34 @@ export class NordsternApprovalError extends SwidgeError {
     super(message, { ...options, reason: NordsternErrorReason.APPROVAL_FAILED })
 
     this.name = 'NordsternApprovalError'
+  }
+}
+
+/**
+ * Thrown when `skipApproval` is set and the Guard Contract's allowance is lower than the input amount.
+ * No transaction is sent. Approve the input token for the spender, then retry.
+ */
+export class NordsternInsufficientAllowanceError extends SwidgeError {
+  /**
+   * Creates a new insufficient allowance error.
+   *
+   * @param {string} message - The error's message.
+   * @param {ErrorOptions & { spender?: string, allowance?: bigint, required?: bigint }} [options] - The error's options.
+   */
+  constructor (message, options = {}) {
+    const { spender, allowance, required, ...rest } = options
+
+    super(message, { ...rest, reason: NordsternErrorReason.INSUFFICIENT_ALLOWANCE })
+
+    this.name = 'NordsternInsufficientAllowanceError'
+
+    /** The address that needs the allowance (the Nordstern Guard Contract). */
+    this.spender = spender
+
+    /** The current allowance, in the input token's base units. */
+    this.allowance = allowance
+
+    /** The allowance the swap needs, in the input token's base units. */
+    this.required = required
   }
 }
