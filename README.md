@@ -192,6 +192,10 @@ anvil --fork-url https://mainnet.base.org   # in another terminal
 npm run e2e:fork                            # 0.01 ETH -> USDC, then USDC -> ETH (approval path)
 ```
 
+## Support
+
+Questions, integration help and bug reports: [Telegram](https://t.me/nordstern_fi).
+
 ## Security
 
 See [SECURITY.md](SECURITY.md).
