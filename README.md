@@ -145,7 +145,7 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 | `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. |
 | `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. |
 | `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. |
-| `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. |
+| `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. Also a rate limit (HTTP 429: retry after the time in the message) and a rejected `apiKey` (HTTP 401, reason `UNAUTHORIZED`: fix the key; not retryable). |
 | `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. |
 
 The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
@@ -166,7 +166,7 @@ Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddr
 
 ## Rate limits
 
-Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError`. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits).
+Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError` whose message says how long to wait. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits).
 
 An API key identifies your project. Keep it on a server you control where you can: in an app that ships to users' devices, anyone can read it and spend your limit.
 

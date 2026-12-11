@@ -176,6 +176,13 @@ export default class NordsternApiClient {
     const message = apiMessage ?? `The Nordstern API request failed with status ${response.status}.`
 
     switch (response.status) {
+      case 401:
+        throw new ProviderError('The Nordstern API rejected the API key: check config.apiKey, or leave it out to send keyless requests.', { reason: ProviderErrorReason.UNAUTHORIZED })
+      case 429: {
+        const retryAfter = response.headers?.get('Retry-After')
+        const wait = retryAfter ? ` Retry after ${retryAfter} s.` : ''
+        throw new ProviderError(`The Nordstern API rate limit was reached.${wait} An API key gives your project its own limit.`, { reason: ProviderErrorReason.INTERNAL_SERVER_ERROR })
+      }
       case 400:
         throw new ValueError(message)
       case 403:
