@@ -33,6 +33,7 @@ export const DEFAULT_TIMEOUT: 20000;
  * @typedef {Object} NordsternApiClientConfig
  * @property {string} [baseUrl] - The API base URL.
  * @property {string} [referrer] - The Referer header value.
+ * @property {string} [apiKey] - A Nordstern API key, sent as a Bearer token.
  * @property {number} [timeout] - The request timeout, in milliseconds.
  * @property {typeof fetch} [fetch] - A fetch implementation (defaults to the global fetch).
  */
@@ -50,6 +51,8 @@ export default class NordsternApiClient {
     private _baseUrl;
     /** @private */
     private _referrer;
+    /** @private */
+    private _apiKey;
     /** @private */
     private _timeout;
     /** @private */
@@ -158,6 +161,10 @@ export type NordsternApiClientConfig = {
      * - The Referer header value.
      */
     referrer?: string;
+    /**
+     * - A Nordstern API key, sent as a Bearer token.
+     */
+    apiKey?: string;
     /**
      * - The request timeout, in milliseconds.
      */

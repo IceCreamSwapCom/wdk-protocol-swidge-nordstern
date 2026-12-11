@@ -2,7 +2,7 @@
 
 WDK swidge module for [Nordstern](https://nordstern.finance), the DEX aggregator. It gives any WDK EVM wallet account the best same-chain swap route across all liquidity Nordstern indexes, on every EVM chain Nordstern serves (about 100).
 
-Routes are split across pools, simulated on-chain before they are returned, and executed through the Nordstern Guard Contract, which enforces the minimum output on-chain. The Nordstern API needs no API key.
+Routes are split across pools, simulated on-chain before they are returned, and executed through the Nordstern Guard Contract, which enforces the minimum output on-chain. The Nordstern API works without an API key; an optional key gives your project its own rate limit.
 
 **Scope of this version:** same-chain swaps, exact-in only. Cross-chain operations and exact-out swaps throw a `ValueError` (see [Unsupported options](#unsupported-options)).
 
@@ -88,6 +88,7 @@ const quote = await nordstern.quoteSwidge({ fromToken: 'native', toToken: USDT, 
 | `referrer` | `string` | `https://wdk.tether.io` | Referer header sent to the Nordstern API to identify the integrator. Set it to your app's URL or name. |
 | `baseUrl` | `string` | `https://api.nordstern.finance` | Nordstern API base URL. |
 | `timeout` | `number` | `20000` | Nordstern API request timeout, in ms. |
+| `apiKey` | `string` | none | Optional Nordstern API key (free at [portal.nordstern.finance](https://portal.nordstern.finance), see the [docs](https://docs.nordstern.finance/api-keys)), sent as `Authorization: Bearer <key>`. Gives your project its own rate limit; see [Rate limits](#rate-limits). |
 | `approvalTimeout` | `number` | `120000` | How long to wait for an approval to be mined, in ms. |
 | `skipApproval` | `boolean` | `false` | Never send ERC-20 approvals, for apps that approve the Guard Contract themselves. A too-low allowance throws `NordsternInsufficientAllowanceError` before anything is sent. |
 
@@ -151,6 +152,8 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 | `NordsternInsufficientAllowanceError` (a `SwidgeError`, reason `INSUFFICIENT_ALLOWANCE`) | `skipApproval` is set and the allowance is lower than the input. Has `spender`, `allowance` and `required`. Nothing was sent. | Approve the input token for the Guard Contract first, or unset `skipApproval`. |
 | `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. | Raise the limit, swap a larger amount, or retry when gas is cheaper. Without a provider the network fee cannot be checked: pass `provider` or use an account connected to one. |
 | `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. | Retry with backoff. |
+| `ProviderError` (reason `UNAUTHORIZED`) | HTTP 401: the API rejected `apiKey`. | Fix `apiKey`, or leave it out to send keyless requests. Not retryable as is. |
+| `ProviderError` (HTTP 429) | A rate limit was reached. The message gives the wait from `Retry-After`. | Wait that long, then retry. Set `apiKey`, or at least your own `referrer`, to get a limit of your own. |
 | `ProviderRequiredError` | An RPC read is needed (for example `getSwidgeStatus`) but there is no account and no `provider`. | Pass `provider`, or create the protocol with an account connected to one. |
 | `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. | Check the id. A transaction sent moments ago may not have reached the node yet: poll again shortly. |
 
@@ -185,7 +188,11 @@ Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddr
 
 ## Rate limits
 
-The Nordstern API has no fixed rate limit for normal use; automated spam is blocked at the network level. Fetch quotes on user activity rather than on idle polling.
+Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError` whose message says how long to wait. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits).
+
+An API key identifies your project. Keep it on a server you control where you can: in an app that ships to users' devices, anyone can read it and spend your limit.
+
+Fetch quotes on user activity rather than on idle polling.
 
 ## Development
 

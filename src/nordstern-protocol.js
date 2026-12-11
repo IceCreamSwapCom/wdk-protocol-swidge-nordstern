@@ -67,6 +67,7 @@ import { NordsternApprovalError, NordsternInsufficientAllowanceError } from './e
  * @property {number | bigint} [maxProtocolFeeBps] - The maximum protocol fee, in basis points of the input amount.
  * @property {string} [baseUrl] - The Nordstern API base URL. Default: 'https://api.nordstern.finance'.
  * @property {string} [referrer] - The Referer header sent to the Nordstern API, which identifies the integrator. Default: 'https://wdk.tether.io'.
+ * @property {string} [apiKey] - An optional Nordstern API key. Requests with a key get the project's own rate limit instead of the shared keyless limits.
  * @property {number} [timeout] - The Nordstern API request timeout, in milliseconds. Default: 20000.
  * @property {number} [approvalTimeout] - How long to wait for an approval to be mined before the swap, in milliseconds. Default: 120000.
  * @property {boolean} [skipApproval] - Never send ERC-20 approvals; for apps that manage the Guard Contract's allowance themselves. If the allowance is too low, `swidge` throws `NordsternInsufficientAllowanceError` without sending anything. Default: false.
@@ -160,6 +161,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
     this._api = new NordsternApiClient({
       baseUrl: config.baseUrl,
       referrer: config.referrer,
+      apiKey: config.apiKey,
       timeout: config.timeout
     })
 

@@ -189,6 +189,31 @@ describe('NordsternProtocol', () => {
         slippage: '0.5'
       })
       expect(fetchMock.mock.calls[0][1].headers.Referer).toBe('https://wdk.tether.io')
+      expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined()
+    })
+
+    test('should throw provider errors for a rejected API key and a rate limit', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID, apiKey: 'sk_live_test' })
+      const quote = () => protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
+
+      mockApi({ aggregator: () => jsonResponse(401) })
+      await expect(quote()).rejects.toMatchObject({ name: 'ProviderError', reason: 'UNAUTHORIZED' })
+
+      mockApi({ aggregator: () => ({ ...jsonResponse(429), headers: new Headers({ 'Retry-After': '3' }) }) })
+      await expect(quote()).rejects.toThrow('Retry after 3 s')
+
+      mockApi({ aggregator: () => jsonResponse(429) })
+      await expect(quote()).rejects.toThrow('rate limit was reached. An API key')
+    })
+
+    test('should send the API key as a Bearer token', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID, apiKey: 'sk_live_test' })
+
+      await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
+
+      await protocol.getSupportedChains()
+
+      expect(fetchMock.mock.calls.map(([, init]) => init.headers.Authorization)).toEqual(['Bearer sk_live_test', 'Bearer sk_live_test'])
     })
 
     test('should throw for exact-out quotes', async () => {
