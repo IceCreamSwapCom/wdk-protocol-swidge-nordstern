@@ -13,7 +13,7 @@ import {
   ValueError
 } from '@tetherto/wdk-wallet/protocols'
 
-import NordsternProtocol, { NATIVE_TOKEN, NordsternApprovalError, NordsternNoRouteError, QUOTE_RECIPIENT_PLACEHOLDER } from '../index.js'
+import NordsternProtocol, { NATIVE_TOKEN, NordsternApprovalError, NordsternInsufficientAllowanceError, NordsternNoRouteError, QUOTE_RECIPIENT_PLACEHOLDER } from '../index.js'
 
 const CHAIN_ID = 8453
 const ADDRESS = '0x1111111111111111111111111111111111111111'
@@ -387,6 +387,30 @@ describe('NordsternProtocol', () => {
 
       expect(account.approve).not.toHaveBeenCalled()
       expect(aggregatorCalls()).toHaveLength(1)
+    })
+
+    test('should not approve and should throw before sending when skipApproval is set and the allowance is too low', async () => {
+      routes = [makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01', value: '0' } })]
+      const account = makeAccount({ getAllowance: jest.fn(async () => 5n) })
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, skipApproval: true })
+
+      const error = await protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }).catch(e => e)
+
+      expect(error).toBeInstanceOf(NordsternInsufficientAllowanceError)
+      expect(error).toMatchObject({ reason: 'INSUFFICIENT_ALLOWANCE', spender: GUARD, allowance: 5n, required: 10n ** 18n })
+      expect(account.approve).not.toHaveBeenCalled()
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should swap without approving when skipApproval is set and the allowance is sufficient', async () => {
+      routes = [makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01', value: '0' } })]
+      const account = makeAccount({ getAllowance: jest.fn(async () => 10n ** 18n) })
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, skipApproval: true })
+
+      const result = await protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n })
+
+      expect(account.approve).not.toHaveBeenCalled()
+      expect(result.transactions).toEqual([{ hash: TX_HASH, chain: CHAIN_ID, type: 'source' }])
     })
 
     test('should reset a non-zero USDT allowance on Ethereum before approving', async () => {
