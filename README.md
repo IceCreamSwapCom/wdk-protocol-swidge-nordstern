@@ -140,18 +140,19 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 
 ## Errors
 
-| Error | When |
-|---|---|
-| `ValueError` | Invalid options, a cross-chain `toChain`, `toTokenAmount` (exact-out), HTTP 400/404, or a JSON 403 from the API. |
-| `InvalidTokenError` | `fromToken` or `toToken` is not an address or native alias. |
-| `AccountRequiredError` | `swidge` without a full wallet account. |
-| `NordsternNoRouteError` (a `SwidgeError`, reason `NO_ROUTE`) | HTTP 422: no route, or the route reverted in simulation. Not retryable with the same inputs. |
-| `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. |
-| `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. |
-| `NordsternInsufficientAllowanceError` (a `SwidgeError`, reason `INSUFFICIENT_ALLOWANCE`) | `skipApproval` is set and the allowance is lower than the input. Has `spender`, `allowance` and `required`. Nothing was sent. |
-| `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. |
-| `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. |
-| `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. |
+| Error | When | What to do |
+|---|---|---|
+| `ValueError` | Invalid options, a cross-chain `toChain`, `toTokenAmount` (exact-out), HTTP 400/404, or a JSON 403 from the API. | Fix the options. For a 404, check the chain against `getSupportedChains()`. |
+| `InvalidTokenError` | `fromToken` or `toToken` is not an address or native alias. | Pass a token contract address, or `'native'` for the native token. |
+| `AccountRequiredError` | `swidge` without a full wallet account. | Create the protocol with a full wallet account, not a read-only one. |
+| `NordsternNoRouteError` (a `SwidgeError`, reason `NO_ROUTE`) | HTTP 422: no route, or the route reverted in simulation. Not retryable with the same inputs. | Try another amount or pair. |
+| `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. | Lower `minAmountOut`, or quote again later. |
+| `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. | Check the approval transaction and the gas balance, then call `swidge` again. |
+| `NordsternInsufficientAllowanceError` (a `SwidgeError`, reason `INSUFFICIENT_ALLOWANCE`) | `skipApproval` is set and the allowance is lower than the input. Has `spender`, `allowance` and `required`. Nothing was sent. | Approve the input token for the Guard Contract first, or unset `skipApproval`. |
+| `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. | Raise the limit, swap a larger amount, or retry when gas is cheaper. Without a provider the network fee cannot be checked: pass `provider` or use an account connected to one. |
+| `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. | Retry with backoff. |
+| `ProviderRequiredError` | An RPC read is needed (for example `getSwidgeStatus`) but there is no account and no `provider`. | Pass `provider`, or create the protocol with an account connected to one. |
+| `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. | Check the id. A transaction sent moments ago may not have reached the node yet: poll again shortly. |
 
 The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
 
@@ -165,9 +166,22 @@ The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
 
 `minAmountOut` is supported: if the route's on-chain minimum is below it, the slippage is tightened and the route fetched again.
 
+## Supported WDK versions
+
+Built and tested with `@tetherto/wdk-wallet` 1.0.0-beta.28 (the module requires `^1.0.0-beta.26`), `@tetherto/wdk` 1.0.0-beta.24 and `@tetherto/wdk-wallet-evm` 1.0.0-beta.29.
+
 ## Account support
 
 Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddress` and `sendTransaction`, plus `approve` for ERC-20 inputs; `getAllowance`, `waitForTransaction` and `getTransaction` are used when present, with JSON-RPC fallbacks. ERC-4337 accounts (`@tetherto/wdk-wallet-evm-erc-4337`) are not supported yet.
+
+## Known limitations
+
+- Same-chain, exact-in swaps only: cross-chain operations and exact-out swaps throw (see [Unsupported options](#unsupported-options)).
+- ERC-4337 accounts are not supported yet.
+- `getSupportedTokens()` throws `NotImplementedError`: Nordstern has no token list, and any token with indexed liquidity can be swapped.
+- The `network` fee covers the swap transaction only. The gas of an ERC-20 approval is extra and is not checked against `maxNetworkFeeBps`.
+- No testnet integration tests: Nordstern is not deployed on testnets. The swap path is tested on a local Base mainnet fork (`npm run e2e:fork`) and against the live API (`tests/e2e/live-quote.js`).
+- Chains the API serves but this version does not know yet are listed with the API's chain name and `'NATIVE'` as the native token symbol.
 
 ## Rate limits
 
@@ -180,12 +194,14 @@ npm install
 npm test          # unit tests (mocked API and account)
 npm run lint      # standard
 npm run build:types
-node tests/e2e/live-quote.js   # live quotes against the Nordstern API, no wallet needed
+node tests/e2e/live-quote.js   # live quotes on Base and Arbitrum, no wallet needed
 ```
+
+**Real funds:** with `E2E_SWAP=1` and `WDK_SEED_PHRASE` set, `live-quote.js` also sends two real swaps on Base mainnet from account 0 of that seed phrase (0.0001 ETH to USDC, then the USDC back). Use a throwaway wallet holding only a little ETH, and set the variables in your own shell; never commit them. `E2E_RPC` overrides the Base RPC URL.
 
 `tests/wdk-core.test.js` loads the module through `@tetherto/wdk` exactly as an app does (`registerWallet`, `registerProtocol`, `getSwidgeProtocol`).
 
-To execute real routes without real funds, swap on a local fork with a throwaway WDK wallet:
+To execute real routes without real funds, swap on a local fork with a throwaway WDK wallet (`FORK_RPC` overrides the fork URL, default `http://127.0.0.1:8545`):
 
 ```bash
 anvil --fork-url https://mainnet.base.org   # in another terminal
