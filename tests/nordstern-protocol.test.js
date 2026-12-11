@@ -174,6 +174,17 @@ describe('NordsternProtocol', () => {
         slippage: '0.5'
       })
       expect(fetchMock.mock.calls[0][1].headers.Referer).toBe('https://wdk.tether.io')
+      expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined()
+    })
+
+    test('should send the API key as a Bearer token', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID, apiKey: 'sk_live_test' })
+
+      await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
+
+      await protocol.getSupportedChains()
+
+      expect(fetchMock.mock.calls.map(([, init]) => init.headers.Authorization)).toEqual(['Bearer sk_live_test', 'Bearer sk_live_test'])
     })
 
     test('should throw for exact-out quotes', async () => {

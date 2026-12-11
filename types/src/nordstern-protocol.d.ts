@@ -28,6 +28,7 @@
  * @property {number | bigint} [maxProtocolFeeBps] - The maximum protocol fee, in basis points of the input amount.
  * @property {string} [baseUrl] - The Nordstern API base URL. Default: 'https://api.nordstern.finance'.
  * @property {string} [referrer] - The Referer header sent to the Nordstern API, which identifies the integrator. Default: 'https://wdk.tether.io'.
+ * @property {string} [apiKey] - An optional Nordstern API key. Requests with a key get the project's own rate limit instead of the shared keyless limits.
  * @property {number} [timeout] - The Nordstern API request timeout, in milliseconds. Default: 20000.
  * @property {number} [approvalTimeout] - How long to wait for an approval to be mined before the swap, in milliseconds. Default: 120000.
  */
@@ -270,6 +271,10 @@ export type NordsternProtocolConfig = {
      * - The Referer header sent to the Nordstern API, which identifies the integrator. Default: 'https://wdk.tether.io'.
      */
     referrer?: string;
+    /**
+     * - An optional Nordstern API key. Requests with a key get the project's own rate limit instead of the shared keyless limits.
+     */
+    apiKey?: string;
     /**
      * - The Nordstern API request timeout, in milliseconds. Default: 20000.
      */

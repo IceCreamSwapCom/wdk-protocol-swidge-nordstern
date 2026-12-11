@@ -2,7 +2,7 @@
 
 WDK swidge module for [Nordstern](https://nordstern.finance), the DEX aggregator. It gives any WDK EVM wallet account the best same-chain swap route across all liquidity Nordstern indexes, on every EVM chain Nordstern serves (about 100).
 
-Routes are split across pools, simulated on-chain before they are returned, and executed through the Nordstern Guard Contract, which enforces the minimum output on-chain. The Nordstern API needs no API key.
+Routes are split across pools, simulated on-chain before they are returned, and executed through the Nordstern Guard Contract, which enforces the minimum output on-chain. The Nordstern API works without an API key; an optional key gives your project its own rate limit.
 
 **Scope of this version:** same-chain swaps, exact-in only. Cross-chain operations and exact-out swaps throw a `ValueError` (see [Unsupported options](#unsupported-options)).
 
@@ -85,6 +85,7 @@ const quote = await nordstern.quoteSwidge({ fromToken: 'native', toToken: USDT, 
 | `referrer` | `string` | `https://wdk.tether.io` | Referer header sent to the Nordstern API to identify the integrator. |
 | `baseUrl` | `string` | `https://api.nordstern.finance` | Nordstern API base URL. |
 | `timeout` | `number` | `20000` | Nordstern API request timeout, in ms. |
+| `apiKey` | `string` | none | Optional Nordstern API key (free at [portal.nordstern.finance](https://portal.nordstern.finance), see the [docs](https://docs.nordstern.finance/api-keys)), sent as `Authorization: Bearer <key>`. Gives your project its own rate limit; see [Rate limits](#rate-limits). |
 | `approvalTimeout` | `number` | `120000` | How long to wait for an approval to be mined, in ms. |
 
 `maxNetworkFeeBps` and `maxProtocolFeeBps` can also be passed per call as the second argument of `swidge`, which overrides the protocol configuration.
@@ -165,7 +166,11 @@ Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddr
 
 ## Rate limits
 
-The Nordstern API has no fixed rate limit for normal use; automated spam is blocked at the network level. Fetch quotes on user activity rather than on idle polling.
+Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError`. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits).
+
+An API key identifies your project. Keep it on a server you control where you can: in an app that ships to users' devices, anyone can read it and spend your limit.
+
+Fetch quotes on user activity rather than on idle polling.
 
 ## Development
 
