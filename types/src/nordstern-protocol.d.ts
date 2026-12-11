@@ -31,6 +31,7 @@
  * @property {string} [apiKey] - An optional Nordstern API key. Requests with a key get the project's own rate limit instead of the shared keyless limits.
  * @property {number} [timeout] - The Nordstern API request timeout, in milliseconds. Default: 20000.
  * @property {number} [approvalTimeout] - How long to wait for an approval to be mined before the swap, in milliseconds. Default: 120000.
+ * @property {boolean} [skipApproval] - Never send ERC-20 approvals; for apps that manage the Guard Contract's allowance themselves. If the allowance is too low, `swidge` throws `NordsternInsufficientAllowanceError` without sending anything. Default: false.
  */
 /** The address the Nordstern API uses for the chain's native token. */
 export const NATIVE_TOKEN: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
@@ -283,6 +284,10 @@ export type NordsternProtocolConfig = {
      * - How long to wait for an approval to be mined before the swap, in milliseconds. Default: 120000.
      */
     approvalTimeout?: number;
+    /**
+     * - Never send ERC-20 approvals; for apps that manage the Guard Contract's allowance themselves. If the allowance is too low, `swidge` throws `NordsternInsufficientAllowanceError` without sending anything. Default: false.
+     */
+    skipApproval?: boolean;
 };
 import { SwidgeProtocol } from '@tetherto/wdk-wallet/protocols';
 import NordsternApiClient from './api-client.js';

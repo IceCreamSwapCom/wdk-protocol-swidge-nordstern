@@ -31,7 +31,7 @@ import { ProviderErrorReason } from '@tetherto/wdk-wallet'
 
 import NordsternApiClient from './api-client.js'
 import { toSupportedChain } from './chains.js'
-import { NordsternApprovalError } from './errors.js'
+import { NordsternApprovalError, NordsternInsufficientAllowanceError } from './errors.js'
 
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccount} IWalletAccount */
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccountReadOnly} IWalletAccountReadOnly */
@@ -70,6 +70,7 @@ import { NordsternApprovalError } from './errors.js'
  * @property {string} [apiKey] - An optional Nordstern API key. Requests with a key get the project's own rate limit instead of the shared keyless limits.
  * @property {number} [timeout] - The Nordstern API request timeout, in milliseconds. Default: 20000.
  * @property {number} [approvalTimeout] - How long to wait for an approval to be mined before the swap, in milliseconds. Default: 120000.
+ * @property {boolean} [skipApproval] - Never send ERC-20 approvals; for apps that manage the Guard Contract's allowance themselves. If the allowance is too low, `swidge` throws `NordsternInsufficientAllowanceError` without sending anything. Default: false.
  */
 
 /** The address the Nordstern API uses for the chain's native token. */
@@ -216,6 +217,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
    * If the input is an ERC-20 token and the Guard Contract's allowance is too low, the method first
    * approves exactly the input amount and waits for the approval to be mined, then fetches a fresh
    * route and sends the swap. Fee limits are checked before the approval and again before the swap.
+   * With `skipApproval`, no approval is sent; a too-low allowance throws before anything is sent.
    *
    * @param {SwidgeOptions} options - The swidge options.
    * @param {SwidgeProtocolConfig} [config] - Per-call overrides of `maxNetworkFeeBps` and `maxProtocolFeeBps`.
@@ -226,6 +228,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
    * @throws {ProviderError} If the Nordstern API or the RPC provider fails.
    * @throws {MaximumFeeExceededError} If a fee exceeds `maxNetworkFeeBps` or `maxProtocolFeeBps`, or cannot be checked against it.
    * @throws {SwidgeError} If no route is found, `minAmountOut` cannot be met, or the approval fails.
+   * @throws {NordsternInsufficientAllowanceError} If `skipApproval` is set and the allowance is too low.
    */
   async swidge (options, config = {}) {
     if (!this._account || typeof this._account.sendTransaction !== 'function') {
@@ -249,6 +252,13 @@ export default class NordsternProtocol extends SwidgeProtocol {
       const spender = route.tx.to
       const amount = BigInt(route.fromAmount)
       const allowance = await this._getAllowance(route.src, spender, address)
+
+      if (allowance < amount && this._config.skipApproval) {
+        throw new NordsternInsufficientAllowanceError(
+          `The allowance for ${spender} is ${allowance}, but the swap needs ${amount}. Approve the input token first, or unset skipApproval.`,
+          { spender, allowance, required: amount }
+        )
+      }
 
       if (allowance < amount) {
         // Do not spend gas on an approval for a swap the fee limits would reject anyway.

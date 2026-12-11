@@ -4,8 +4,7 @@
 
 Please do not report security vulnerabilities through public issues, pull requests, or discussions.
 
-<!-- TODO: replace this with your private reporting channel, for example a security email address or GitHub private vulnerability reporting (Settings > Security > Private vulnerability reporting). -->
-Report vulnerabilities privately to: TODO
+Report vulnerabilities privately to the Nordstern team on [Telegram](https://t.me/nordstern_fi): ask for a direct message there and do not post details in the public chat.
 
 Include the affected versions, the steps to reproduce, and the impact you expect. We will acknowledge your report and keep you updated until it is resolved.
 
