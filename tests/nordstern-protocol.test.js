@@ -918,6 +918,12 @@ describe('NordsternProtocol', () => {
       expect(init.headers.Referer).toBe('https://wdk.tether.io')
     })
 
+    test('should build an insufficient allowance error without options', () => {
+      const error = new NordsternInsufficientAllowanceError('too low')
+
+      expect(error).toMatchObject({ reason: 'INSUFFICIENT_ALLOWANCE', spender: undefined, allowance: undefined, required: undefined })
+    })
+
     test('should name a chain by its id when the API gives no name', async () => {
       mockApi({ chains: () => jsonResponse(200, { 777777: { ChainID: 777777, RouterAddress: GUARD } }) })
 
