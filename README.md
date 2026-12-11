@@ -188,7 +188,7 @@ npm run e2e:fork                            # 0.01 ETH -> USDC, then USDC -> ETH
 
 ## Support
 
-Questions and integration help: [Telegram](https://t.me/nordstern_fi). Bugs: [GitHub issues](https://github.com/IceCreamSwapCom/wdk-protocol-swidge-nordstern/issues).
+Questions, integration help and bug reports: [Telegram](https://t.me/nordstern_fi).
 
 ## Security
 
