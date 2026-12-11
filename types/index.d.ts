@@ -21,4 +21,4 @@ export type SwidgeSupportedToken = import("@tetherto/wdk-wallet/protocols").Swid
 export type SwidgeSupportedTokensOptions = import("@tetherto/wdk-wallet/protocols").SwidgeSupportedTokensOptions;
 export type NordsternProtocolConfig = import("./src/nordstern-protocol.js").NordsternProtocolConfig;
 export { default, default as NordsternProtocol, NATIVE_TOKEN, QUOTE_RECIPIENT_PLACEHOLDER } from "./src/nordstern-protocol.js";
-export { NordsternApprovalError, NordsternErrorReason, NordsternNoRouteError } from "./src/errors.js";
+export { NordsternApprovalError, NordsternErrorReason, NordsternInsufficientAllowanceError, NordsternNoRouteError } from "./src/errors.js";

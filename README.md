@@ -26,7 +26,10 @@ const NATIVE = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' // or 'native'
 
 const wdk = new WDK(seedPhrase)
   .registerWallet('base', WalletManagerEvm, { provider: 'https://mainnet.base.org' })
-  .registerProtocol('base', 'nordstern', NordsternProtocol, { chainId: 8453 })
+  .registerProtocol('base', 'nordstern', NordsternProtocol, {
+    chainId: 8453,
+    referrer: 'https://your-app.example' // your app's URL or name, so Nordstern can attribute your volume
+  })
 
 const account = await wdk.getAccount('base', 0)
 const nordstern = account.getSwidgeProtocol('nordstern')
@@ -82,10 +85,11 @@ const quote = await nordstern.quoteSwidge({ fromToken: 'native', toToken: USDT, 
 | `convenienceFeeRecipient` | `string` | none | Receives the integrator's share of the convenience fee. Required with `convenienceFee`. |
 | `maxNetworkFeeBps` | `number \| bigint` | none | Reject swaps whose gas cost exceeds this many bps of the input. |
 | `maxProtocolFeeBps` | `number \| bigint` | none | Reject swaps whose protocol fee exceeds this many bps of the input. |
-| `referrer` | `string` | `https://wdk.tether.io` | Referer header sent to the Nordstern API to identify the integrator. |
+| `referrer` | `string` | `https://wdk.tether.io` | Referer header sent to the Nordstern API to identify the integrator. Set it to your app's URL or name. |
 | `baseUrl` | `string` | `https://api.nordstern.finance` | Nordstern API base URL. |
 | `timeout` | `number` | `20000` | Nordstern API request timeout, in ms. |
 | `approvalTimeout` | `number` | `120000` | How long to wait for an approval to be mined, in ms. |
+| `skipApproval` | `boolean` | `false` | Never send ERC-20 approvals, for apps that approve the Guard Contract themselves. A too-low allowance throws `NordsternInsufficientAllowanceError` before anything is sent. |
 
 `maxNetworkFeeBps` and `maxProtocolFeeBps` can also be passed per call as the second argument of `swidge`, which overrides the protocol configuration.
 
@@ -100,7 +104,7 @@ Any token with on-chain liquidity that Nordstern indexes, passed by contract add
 ## How a swap executes
 
 1. Fetch a route from `GET /aggregator/{chainId}`.
-2. For an ERC-20 input with too low an allowance: check the fee limits, approve exactly the input amount for the Guard Contract (on Ethereum, a non-zero USDT allowance is reset to 0 first), wait for the approval, and fetch a fresh route.
+2. For an ERC-20 input with too low an allowance: check the fee limits, approve exactly the input amount for the Guard Contract (on Ethereum, a non-zero USDT allowance is reset to 0 first), wait for the approval, and fetch a fresh route (with `skipApproval`, throw `NordsternInsufficientAllowanceError` instead, without sending anything). The approval covers only this swap, so an ERC-20 input usually needs a new approval each time; native inputs never need one.
 3. Check the fee limits and send the swap transaction.
 
 The result `id` is `'<chainId>:<swapTxHash>'`. Approvals appear in `transactions` with type `approval`, the swap with type `source`.
@@ -129,6 +133,7 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 
 - Nordstern charges no protocol fee of its own, so the `protocol` entry is `0` unless a convenience fee is set. It is always present, so `fees` is never empty.
 - The `network` entry is left out of a quote when no provider is available to price gas (no account and no `provider`).
+- The `network` entry covers the swap transaction only. When an ERC-20 input needs an approval first (see [How a swap executes](#how-a-swap-executes)), that approval's gas is extra: it is not in the quote and not checked against `maxNetworkFeeBps`. An approval typically uses about 45,000–60,000 gas.
 - **Positive slippage:** the quoted `toTokenAmount` is also Nordstern's surplus threshold. If a swap executes better than quoted, the recipient receives the quoted amount and Nordstern keeps the surplus above it. The recipient never receives less than `toTokenAmountMin`, which the Guard Contract enforces on-chain. This is not a fee on the quoted amounts, so it is not listed in `fees`.
 - **Fee limits:** the protocol fee is compared with the gross output. The network fee is compared with the input (native input), the output (native output), or converted with Nordstern USD prices (`GET /prices/{chainId}`) and the input token's decimals. If a needed conversion is not available, the swap is rejected with `MaximumFeeExceededError`.
 - The legacy `swap`/`quoteSwap` helpers in the WDK base class add all fee amounts into one `fee`. With a convenience fee, that sum mixes wei with output-token units; use `quoteSwidge` for an itemised breakdown.
@@ -143,6 +148,7 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 | `NordsternNoRouteError` (a `SwidgeError`, reason `NO_ROUTE`) | HTTP 422: no route, or the route reverted in simulation. Not retryable with the same inputs. | Try another amount or pair. |
 | `SwidgeError` (reason `COULD_NOT_MET_THRESHOLD`) | `minAmountOut` is above what the best route guarantees. | Lower `minAmountOut`, or quote again later. |
 | `NordsternApprovalError` (a `SwidgeError`, reason `APPROVAL_FAILED`) | The approval reverted, was dropped, or was not mined in time. | Check the approval transaction and the gas balance, then call `swidge` again. |
+| `NordsternInsufficientAllowanceError` (a `SwidgeError`, reason `INSUFFICIENT_ALLOWANCE`) | `skipApproval` is set and the allowance is lower than the input. Has `spender`, `allowance` and `required`. Nothing was sent. | Approve the input token for the Guard Contract first, or unset `skipApproval`. |
 | `MaximumFeeExceededError` | A fee is over its limit, or cannot be checked against it. | Raise the limit, swap a larger amount, or retry when gas is cheaper. Without a provider the network fee cannot be checked: pass `provider` or use an account connected to one. |
 | `ProviderError` | The Nordstern API or RPC failed (HTTP 5xx, timeout, network error, network-level block). Retryable. | Retry with backoff. |
 | `ProviderRequiredError` | An RPC read is needed (for example `getSwidgeStatus`) but there is no account and no `provider`. | Pass `provider`, or create the protocol with an account connected to one. |
@@ -201,6 +207,10 @@ To execute real routes without real funds, swap on a local fork with a throwaway
 anvil --fork-url https://mainnet.base.org   # in another terminal
 npm run e2e:fork                            # 0.01 ETH -> USDC, then USDC -> ETH (approval path)
 ```
+
+## Support
+
+Questions, integration help and bug reports: [Telegram](https://t.me/nordstern_fi).
 
 ## Security
 
