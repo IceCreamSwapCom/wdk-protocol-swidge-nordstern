@@ -159,6 +159,12 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 
 The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
 
+Every error class above, and the `SwidgeErrorReason`, `ProviderErrorReason`, `SwapErrorReason` and `NordsternErrorReason` reason maps, can be imported from this package:
+
+```js
+import { MaximumFeeExceededError, NordsternNoRouteError, ProviderError } from '@nordstern-finance/wdk-protocol-swidge-nordstern'
+```
+
 ## Unsupported options
 
 | Option | Behaviour |
