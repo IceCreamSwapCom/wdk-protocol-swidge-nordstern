@@ -10,4 +10,4 @@ Include the affected versions, the steps to reproduce, and the impact you expect
 
 ## Supported versions
 
-Security fixes are released for the latest published version of `@nordstern/wdk-protocol-swidge-nordstern`.
+Security fixes are released for the latest published version of `@nordstern-finance/wdk-protocol-swidge-nordstern`.

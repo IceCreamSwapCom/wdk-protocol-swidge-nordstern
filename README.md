@@ -1,4 +1,4 @@
-# @nordstern/wdk-protocol-swidge-nordstern
+# @nordstern-finance/wdk-protocol-swidge-nordstern
 
 WDK swidge module for [Nordstern](https://nordstern.finance), the DEX aggregator. It gives any WDK EVM wallet account the best same-chain swap route across all liquidity Nordstern indexes, on every EVM chain Nordstern serves (about 100).
 
@@ -9,7 +9,7 @@ Routes are split across pools, simulated on-chain before they are returned, and 
 ## Installation
 
 ```bash
-npm install @nordstern/wdk-protocol-swidge-nordstern
+npm install @nordstern-finance/wdk-protocol-swidge-nordstern
 ```
 
 ## Usage
@@ -19,7 +19,7 @@ npm install @nordstern/wdk-protocol-swidge-nordstern
 ```javascript
 import WDK from '@tetherto/wdk'
 import WalletManagerEvm from '@tetherto/wdk-wallet-evm'
-import NordsternProtocol from '@nordstern/wdk-protocol-swidge-nordstern'
+import NordsternProtocol from '@nordstern-finance/wdk-protocol-swidge-nordstern'
 
 const USDT = '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2' // USDT on Base
 const NATIVE = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' // or 'native'
@@ -63,7 +63,7 @@ do {
 ### Standalone, without an account (quotes and discovery)
 
 ```javascript
-import NordsternProtocol from '@nordstern/wdk-protocol-swidge-nordstern'
+import NordsternProtocol from '@nordstern-finance/wdk-protocol-swidge-nordstern'
 
 const nordstern = new NordsternProtocol(undefined, {
   chainId: 8453,
