@@ -188,7 +188,7 @@ Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddr
 
 ## Rate limits
 
-Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError` whose message says how long to wait. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits).
+Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError` whose message says how long to wait. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits). Need a higher limit? Create a free account at [portal.nordstern.finance](https://portal.nordstern.finance) and pass its key as `apiKey`.
 
 An API key identifies your project. Keep it on a server you control where you can: in an app that ships to users' devices, anyone can read it and spend your limit.
 
