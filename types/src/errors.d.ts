@@ -8,8 +8,7 @@ export namespace NordsternErrorReason {
     let INSUFFICIENT_ALLOWANCE: string;
 }
 /**
- * Thrown when the Nordstern API cannot find a route (HTTP 422).
- * Retrying with the same inputs will not help; changing the pair or amount might.
+ * An error that represents the Nordstern API finding no route for a swap (HTTP 422).
  */
 export class NordsternNoRouteError extends SwidgeError {
     /**
@@ -21,7 +20,7 @@ export class NordsternNoRouteError extends SwidgeError {
     constructor(message: string, options?: ErrorOptions);
 }
 /**
- * Thrown when the ERC-20 approval that precedes a swap fails.
+ * An error that represents a failed ERC-20 approval before a swap.
  */
 export class NordsternApprovalError extends SwidgeError {
     /**
@@ -33,8 +32,7 @@ export class NordsternApprovalError extends SwidgeError {
     constructor(message: string, options?: ErrorOptions);
 }
 /**
- * Thrown when `skipApproval` is set and the Guard Contract's allowance is lower than the input amount.
- * No transaction is sent. Approve the input token for the spender, then retry.
+ * An error that represents an allowance below a swap's input amount when `skipApproval` is set.
  */
 export class NordsternInsufficientAllowanceError extends SwidgeError {
     /**
