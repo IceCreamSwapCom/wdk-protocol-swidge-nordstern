@@ -185,6 +185,7 @@ Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddr
 - The `network` fee covers the swap transaction only. The gas of an ERC-20 approval is extra and is not checked against `maxNetworkFeeBps`.
 - No testnet integration tests: Nordstern is not deployed on testnets. The swap path is tested on a local Base mainnet fork (`npm run e2e:fork`) and against the live API (`tests/e2e/live-quote.js`).
 - Chains the API serves but this version does not know yet are listed with the API's chain name and `'NATIVE'` as the native token symbol.
+- Live quotes were checked on every chain the API lists (December 2026): 73 of 79 returned a route. On Celo, Flare, Songbird, Story and Reya the API found no route beyond wrapping the native token, and on Ultron it answered every request with a simulation error. These chains stay listed because the API serves them; quotes there throw `NordsternNoRouteError` or `ProviderError` until liquidity is indexed.
 
 ## Rate limits
 
