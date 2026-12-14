@@ -90,13 +90,25 @@ export class NordsternInsufficientAllowanceError extends SwidgeError {
 
     this.name = 'NordsternInsufficientAllowanceError'
 
-    /** The address that needs the allowance (the Nordstern Guard Contract). */
+    /**
+     * The address that needs the allowance (the Nordstern Guard Contract).
+     *
+     * @type {string | undefined}
+     */
     this.spender = spender
 
-    /** The current allowance, in the input token's base units. */
+    /**
+     * The current allowance, in the input token's base units.
+     *
+     * @type {bigint | undefined}
+     */
     this.allowance = allowance
 
-    /** The allowance the swap needs, in the input token's base units. */
+    /**
+     * The allowance the swap needs, in the input token's base units.
+     *
+     * @type {bigint | undefined}
+     */
     this.required = required
   }
 }
