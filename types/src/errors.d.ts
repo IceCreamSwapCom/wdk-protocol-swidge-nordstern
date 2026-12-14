@@ -48,11 +48,23 @@ export class NordsternInsufficientAllowanceError extends SwidgeError {
         allowance?: bigint;
         required?: bigint;
     });
-    /** The address that needs the allowance (the Nordstern Guard Contract). */
-    spender: any;
-    /** The current allowance, in the input token's base units. */
-    allowance: any;
-    /** The allowance the swap needs, in the input token's base units. */
-    required: any;
+    /**
+     * The address that needs the allowance (the Nordstern Guard Contract).
+     *
+     * @type {string | undefined}
+     */
+    spender: string | undefined;
+    /**
+     * The current allowance, in the input token's base units.
+     *
+     * @type {bigint | undefined}
+     */
+    allowance: bigint | undefined;
+    /**
+     * The allowance the swap needs, in the input token's base units.
+     *
+     * @type {bigint | undefined}
+     */
+    required: bigint | undefined;
 }
 import { SwidgeError } from '@tetherto/wdk-wallet/protocols';

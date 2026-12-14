@@ -154,7 +154,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
     /**
      * The Nordstern API client.
      *
-     * @protected
+     * @private
      * @type {NordsternApiClient}
      */
     this._api = new NordsternApiClient({

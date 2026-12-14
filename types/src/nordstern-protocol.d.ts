@@ -97,10 +97,10 @@ export default class NordsternProtocol extends SwidgeProtocol {
     /**
      * The Nordstern API client.
      *
-     * @protected
+     * @private
      * @type {NordsternApiClient}
      */
-    protected _api: NordsternApiClient;
+    private _api;
     /** @private */
     private _chainId;
     /** @private */
@@ -290,4 +290,3 @@ export type NordsternProtocolConfig = {
     skipApproval?: boolean;
 };
 import { SwidgeProtocol } from '@tetherto/wdk-wallet/protocols';
-import NordsternApiClient from './api-client.js';
