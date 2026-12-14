@@ -385,7 +385,7 @@ describe('NordsternProtocol', () => {
       const result = await protocol.swidge({ fromToken: NATIVE_TOKEN, toToken: USDC, fromTokenAmount: 10n ** 18n })
 
       expect(account.approve).not.toHaveBeenCalled()
-      expect(account.sendTransaction).toHaveBeenCalledWith({ to: GUARD, data: '0xdeadbeef', value: 10n ** 18n, gasLimit: 240_000n })
+      expect(account.sendTransaction).toHaveBeenCalledWith({ to: GUARD, data: '0xdeadbeef', value: 10n ** 18n })
       expect(result).toEqual({
         id: `${CHAIN_ID}:${TX_HASH}`,
         hash: TX_HASH,
@@ -411,7 +411,7 @@ describe('NordsternProtocol', () => {
       expect(account.approve).toHaveBeenCalledWith({ token: WETH, spender: GUARD, amount: 10n ** 18n })
       expect(account.waitForTransaction).toHaveBeenCalledWith(APPROVAL_HASH, { timeout: 120_000 })
       expect(aggregatorCalls()).toHaveLength(2)
-      expect(account.sendTransaction).toHaveBeenCalledWith({ to: GUARD, data: '0x02', value: 0n, gasLimit: 240_000n })
+      expect(account.sendTransaction).toHaveBeenCalledWith({ to: GUARD, data: '0x02', value: 0n })
       expect(result.transactions).toEqual([
         { hash: APPROVAL_HASH, chain: CHAIN_ID, type: 'approval' },
         { hash: TX_HASH, chain: CHAIN_ID, type: 'source' }

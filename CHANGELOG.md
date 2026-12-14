@@ -11,6 +11,10 @@ Record every release. For each breaking change, add the steps callers need to mi
 - `skipApproval` config option: never send ERC-20 approvals, for apps that approve the Guard Contract themselves. If the allowance is too low, `swidge` throws the new `NordsternInsufficientAllowanceError` (reason `INSUFFICIENT_ALLOWANCE`) before sending anything.
 - Optional `apiKey`, sent as `Authorization: Bearer <key>`, so an integration gets its project's own rate limit.
 
+### Fixed
+
+- The swap transaction no longer sets `gasLimit` to `gasEstimate × 1.2`: the wallet estimates it with `eth_estimateGas`. The fixed buffer was too low for some routes, such as a first buy of a token, and the swap failed before it was sent.
+
 ## [1.0.0-beta.1]
 
 ### Added
