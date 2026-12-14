@@ -1,4 +1,4 @@
-# @nordstern/wdk-protocol-swidge-nordstern
+# @nordstern-finance/wdk-protocol-swidge-nordstern
 
 WDK swidge module for [Nordstern](https://nordstern.finance), the DEX aggregator. It gives any WDK EVM wallet account the best same-chain swap route across all liquidity Nordstern indexes, on every EVM chain Nordstern serves (about 100).
 
@@ -9,7 +9,7 @@ Routes are split across pools, simulated on-chain before they are returned, and 
 ## Installation
 
 ```bash
-npm install @nordstern/wdk-protocol-swidge-nordstern
+npm install @nordstern-finance/wdk-protocol-swidge-nordstern
 ```
 
 ## Usage
@@ -19,7 +19,7 @@ npm install @nordstern/wdk-protocol-swidge-nordstern
 ```javascript
 import WDK from '@tetherto/wdk'
 import WalletManagerEvm from '@tetherto/wdk-wallet-evm'
-import NordsternProtocol from '@nordstern/wdk-protocol-swidge-nordstern'
+import NordsternProtocol from '@nordstern-finance/wdk-protocol-swidge-nordstern'
 
 const USDT = '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2' // USDT on Base
 const NATIVE = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' // or 'native'
@@ -63,7 +63,7 @@ do {
 ### Standalone, without an account (quotes and discovery)
 
 ```javascript
-import NordsternProtocol from '@nordstern/wdk-protocol-swidge-nordstern'
+import NordsternProtocol from '@nordstern-finance/wdk-protocol-swidge-nordstern'
 
 const nordstern = new NordsternProtocol(undefined, {
   chainId: 8453,
@@ -185,10 +185,11 @@ Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddr
 - The `network` fee covers the swap transaction only. The gas of an ERC-20 approval is extra and is not checked against `maxNetworkFeeBps`.
 - No testnet integration tests: Nordstern is not deployed on testnets. The swap path is tested on a local Base mainnet fork (`npm run e2e:fork`) and against the live API (`tests/e2e/live-quote.js`).
 - Chains the API serves but this version does not know yet are listed with the API's chain name and `'NATIVE'` as the native token symbol.
+- Live quotes were checked on every chain the API lists (December 2026): 73 of 79 returned a route. On Celo, Flare, Songbird, Story and Reya the API found no route beyond wrapping the native token, and on Ultron it answered every request with a simulation error. These chains stay listed because the API serves them; quotes there throw `NordsternNoRouteError` or `ProviderError` until liquidity is indexed.
 
 ## Rate limits
 
-Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError` whose message says how long to wait. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits).
+Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError` whose message says how long to wait. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits). Need a higher limit? Create a free account at [portal.nordstern.finance](https://portal.nordstern.finance) and pass its key as `apiKey`.
 
 An API key identifies your project. Keep it on a server you control where you can: in an app that ships to users' devices, anyone can read it and spend your limit.
 
