@@ -18,6 +18,8 @@
  * @typedef {{ request: (args: { method: string, params?: unknown[] }) => Promise<unknown> } | { send: (method: string, params: unknown[]) => Promise<unknown> }} NordsternRpcProvider
  */
 /**
+ * The configuration of the Nordstern swidge protocol.
+ *
  * @typedef {Object} NordsternProtocolConfig
  * @property {number | bigint | string} [chainId] - The EVM chain id to swap on. If omitted, it is read from the provider (`eth_chainId`).
  * @property {string | NordsternRpcProvider} [provider] - A JSON-RPC URL or provider, used to price gas and look up transactions. Defaults to the account's provider.
@@ -46,8 +48,6 @@ export const QUOTE_RECIPIENT_PLACEHOLDER: "0x00000000000000000000000000000000000
  *
  * Cross-chain operations (`toChain` other than the source chain) and exact-out swaps
  * (`toTokenAmount`) are not supported and throw a {@link ValueError}.
- *
- * @extends {SwidgeProtocol}
  */
 export default class NordsternProtocol extends SwidgeProtocol {
     /** @private */
@@ -60,18 +60,26 @@ export default class NordsternProtocol extends SwidgeProtocol {
     private static _isNative;
     /** @private */
     private static _toBigInt;
-    /** @private Converts a decimal fraction to the percent string the Nordstern API expects. */
+    /**
+     * Converts a decimal fraction to the percent string the Nordstern API expects.
+     *
+     * @private
+     */
     private static _toPercent;
     /** @private */
     private static _getMinToAmount;
-    /** @private True if amount / base is above maxBps basis points. */
+    /**
+     * True if amount / base is above maxBps basis points.
+     *
+     * @private
+     */
     private static _exceedsBps;
     /** @private */
     private static _lookupPrice;
     /** @private */
     private static _encodeAddress;
     /**
-     * Creates a new Nordstern swidge protocol without a wallet account (quotes and discovery only).
+     * Creates a new Nordstern swidge protocol without a wallet account (quotes, discovery, and status when `config.provider` is set).
      *
      * @overload
      * @param {undefined} [account] - The wallet account to use to interact with the protocol.
@@ -97,10 +105,10 @@ export default class NordsternProtocol extends SwidgeProtocol {
     /**
      * The Nordstern API client.
      *
-     * @protected
+     * @private
      * @type {NordsternApiClient}
      */
-    protected _api: NordsternApiClient;
+    private _api;
     /** @private */
     private _chainId;
     /** @private */
@@ -111,17 +119,21 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @protected
      * @param {SwidgeOptions} options - The swidge options.
      * @param {number} chainId - The chain id the protocol is bound to.
+     * @returns {void} Returns normally when the options are valid.
      * @throws {ValueError} If the options are not valid.
+     * @throws {ValueError} If `toChain` differs from `chainId`.
+     * @throws {ValueError} If `toTokenAmount` is set (exact-out).
      */
     protected _validateOptions(options: SwidgeOptions, chainId: number): void;
     /**
      * Fetches a route, tightening the slippage if needed so the on-chain minimum meets `minAmountOut`.
      *
      * @protected
-     * @param {number} chainId - The chain id.
+     * @param {number} chainId - The chain to swap on.
      * @param {SwidgeOptions} options - The swidge options.
-     * @param {string} recipient - The output recipient.
-     * @returns {Promise<NordsternRoute>} The route.
+     * @param {string} recipient - The address that receives the output.
+     * @returns {Promise<NordsternRoute>} The best route, whose on-chain minimum meets `minAmountOut` when it is set.
+     * @throws {SwidgeError} If `minAmountOut` is above the best route's guaranteed output (reason `COULD_NOT_MET_THRESHOLD`).
      */
     protected _fetchRoute(chainId: number, options: SwidgeOptions, recipient: string): Promise<NordsternRoute>;
     /**
@@ -132,10 +144,10 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * - `affiliate`: the integrator's 80% share of the convenience fee, in the output token.
      *
      * @protected
-     * @param {NordsternRoute} route - The route.
-     * @param {number} chainId - The chain id.
+     * @param {NordsternRoute} route - The route returned by the Nordstern API.
+     * @param {number} chainId - The chain the fees are paid on.
      * @param {bigint | null} networkFee - The network fee in wei, or null if unknown.
-     * @returns {SwidgeFee[]} The fees.
+     * @returns {SwidgeFee[]} The `network` (when known), `protocol` and, with a convenience fee, `affiliate` fees.
      */
     protected _mapFees(route: NordsternRoute, chainId: number, networkFee: bigint | null): SwidgeFee[];
     /**
@@ -147,18 +159,20 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * available the swap is rejected.
      *
      * @protected
-     * @param {NordsternRoute} route - The route.
-     * @param {number} chainId - The chain id.
+     * @param {NordsternRoute} route - The route returned by the Nordstern API.
+     * @param {number} chainId - The chain the fees are paid on.
      * @param {bigint | null} networkFee - The network fee in wei, or null if unknown.
-     * @param {SwidgeProtocolConfig} limits - The fee limits.
-     * @throws {MaximumFeeExceededError} If a limit is exceeded or cannot be checked.
+     * @param {SwidgeProtocolConfig} limits - The `maxNetworkFeeBps` and `maxProtocolFeeBps` limits to enforce.
+     * @returns {Promise<void>} Resolves when both fees are within their limits.
+     * @throws {MaximumFeeExceededError} If a fee exceeds its limit.
+     * @throws {MaximumFeeExceededError} If the network fee cannot be estimated or converted, so `maxNetworkFeeBps` cannot be checked.
      */
     protected _assertFeeLimits(route: NordsternRoute, chainId: number, networkFee: bigint | null, limits: SwidgeProtocolConfig): Promise<void>;
     /**
      * Estimates the network fee of a route: its gas estimate times the current gas price.
      *
      * @protected
-     * @param {NordsternRoute} route - The route.
+     * @param {NordsternRoute} route - The route returned by the Nordstern API.
      * @returns {Promise<bigint | null>} The fee in wei, or null when no provider is available.
      */
     protected _estimateNetworkFee(route: NordsternRoute): Promise<bigint | null>;
@@ -166,18 +180,18 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * Returns the ERC-20 allowance of an owner towards a spender.
      *
      * @protected
-     * @param {string} token - The token address.
-     * @param {string} spender - The spender address.
-     * @param {string} owner - The owner address.
-     * @returns {Promise<bigint>} The allowance.
+     * @param {string} token - The ERC-20 token's contract address.
+     * @param {string} spender - The address allowed to spend the tokens.
+     * @param {string} owner - The address that holds the tokens.
+     * @returns {Promise<bigint>} The allowance, in the token's base units.
      */
     protected _getAllowance(token: string, spender: string, owner: string): Promise<bigint>;
     /**
      * Returns the decimals of an ERC-20 token.
      *
      * @protected
-     * @param {string} token - The token address.
-     * @returns {Promise<number>} The decimals.
+     * @param {string} token - The ERC-20 token's contract address.
+     * @returns {Promise<number>} The number of decimals of the token's base unit.
      */
     protected _getDecimals(token: string): Promise<number>;
     /**
@@ -185,14 +199,16 @@ export default class NordsternProtocol extends SwidgeProtocol {
      *
      * @protected
      * @param {string} hash - The approval transaction hash.
+     * @returns {Promise<void>} Resolves once the approval is mined and succeeded.
      * @throws {NordsternApprovalError} If the approval reverted or was dropped.
+     * @throws {NordsternApprovalError} If the approval is not mined within `approvalTimeout`.
      */
     protected _waitForApproval(hash: string): Promise<void>;
     /**
      * Returns the chain id: the configured one, or the provider's.
      *
      * @protected
-     * @returns {Promise<number>} The chain id.
+     * @returns {Promise<number>} The EVM chain id the protocol swaps on.
      * @throws {ValueError} If no chain id is configured and no provider is available.
      */
     protected _getChainId(): Promise<number>;
@@ -202,11 +218,12 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * Sends a JSON-RPC request to the configured provider, or else the account's.
      *
      * @protected
-     * @param {string} method - The JSON-RPC method.
-     * @param {unknown[]} params - The parameters.
-     * @returns {Promise<any>} The result.
+     * @param {string} method - The JSON-RPC method, e.g. `eth_call`.
+     * @param {unknown[]} params - The JSON-RPC parameters of the method.
+     * @returns {Promise<any>} The JSON-RPC `result` field of the response.
      * @throws {ProviderRequiredError} If no provider is available.
-     * @throws {ProviderError} If the request fails.
+     * @throws {ProviderError} If a request to a JSON-RPC URL fails or returns an error. Errors of EIP-1193 or `send` providers are passed through.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
     protected _rpc(method: string, params: unknown[]): Promise<any>;
 }
@@ -235,6 +252,9 @@ export type NordsternRpcProvider = {
 } | {
     send: (method: string, params: unknown[]) => Promise<unknown>;
 };
+/**
+ * The configuration of the Nordstern swidge protocol.
+ */
 export type NordsternProtocolConfig = {
     /**
      * - The EVM chain id to swap on. If omitted, it is read from the provider (`eth_chainId`).
@@ -290,4 +310,3 @@ export type NordsternProtocolConfig = {
     skipApproval?: boolean;
 };
 import { SwidgeProtocol } from '@tetherto/wdk-wallet/protocols';
-import NordsternApiClient from './api-client.js';
