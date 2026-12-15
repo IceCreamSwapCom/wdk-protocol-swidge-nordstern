@@ -6,7 +6,7 @@ Record every release. For each breaking change, add the steps callers need to mi
 
 ## [Unreleased]
 
-## [1.0.0-beta.1]
+## [1.0.0-beta.1] - 2026-12-15
 
 ### Added
 
