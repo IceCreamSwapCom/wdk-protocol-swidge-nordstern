@@ -19,6 +19,10 @@ export type SwidgeStatusResult = import("@tetherto/wdk-wallet/protocols").Swidge
 export type SwidgeSupportedChain = import("@tetherto/wdk-wallet/protocols").SwidgeSupportedChain;
 export type SwidgeSupportedToken = import("@tetherto/wdk-wallet/protocols").SwidgeSupportedToken;
 export type SwidgeSupportedTokensOptions = import("@tetherto/wdk-wallet/protocols").SwidgeSupportedTokensOptions;
+export type SwidgeErrorOptions = import("@tetherto/wdk-wallet/protocols").SwidgeErrorOptions;
+export type SwapErrorOptions = import("@tetherto/wdk-wallet/protocols").SwapErrorOptions;
+export type BridgeErrorOptions = import("@tetherto/wdk-wallet/protocols").BridgeErrorOptions;
+export type ProviderErrorOptions = import("@tetherto/wdk-wallet").ProviderErrorOptions;
 export type IWalletAccount = import("@tetherto/wdk-wallet").IWalletAccount;
 export type IWalletAccountReadOnly = import("@tetherto/wdk-wallet").IWalletAccountReadOnly;
 export type NordsternProtocolConfig = import("./src/nordstern-protocol.js").NordsternProtocolConfig;
@@ -27,4 +31,4 @@ export type NordsternRoute = import("./src/api-client.js").NordsternRoute;
 export type NordsternTx = import("./src/api-client.js").NordsternTx;
 export { default, default as NordsternProtocol, NATIVE_TOKEN, QUOTE_RECIPIENT_PLACEHOLDER } from "./src/nordstern-protocol.js";
 export { NordsternApprovalError, NordsternErrorReason, NordsternInsufficientAllowanceError, NordsternNoRouteError } from "./src/errors.js";
-export { SwidgeProtocol, ISwidgeProtocol, AccountRequiredError, InvalidTokenError, MaximumFeeExceededError, NoSuchElementError, NotImplementedError, ProviderError, ProviderRequiredError, SwapError, SwapErrorReason, SwidgeError, SwidgeErrorReason, ValueError } from "@tetherto/wdk-wallet/protocols";
+export { SwidgeProtocol, ISwidgeProtocol, ISwapProtocol, IBridgeProtocol, AccountRequiredError, BridgeError, BridgeErrorReason, DisposalError, InvalidTokenError, MaximumFeeExceededError, NoSuchElementError, NotImplementedError, ProviderError, ProviderRequiredError, ReadOnlyAccountRequiredError, SwapError, SwapErrorReason, SwidgeError, SwidgeErrorReason, ValueError, WdkError } from "@tetherto/wdk-wallet/protocols";
