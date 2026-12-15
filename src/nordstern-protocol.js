@@ -249,6 +249,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
    * approves exactly the input amount and waits for the approval to be mined, then fetches a fresh
    * route and sends the swap. Fee limits are checked before the approval and again before the swap.
    * With `skipApproval`, no approval is sent; a too-low allowance throws before anything is sent.
+   * An error thrown after an approval was sent carries `transactions`, the transactions sent so far.
    *
    * @param {SwidgeOptions} options - The swidge options.
    * @param {SwidgeProtocolConfig} [config] - Per-call overrides of `maxNetworkFeeBps` and `maxProtocolFeeBps`.
@@ -291,53 +292,65 @@ export default class NordsternProtocol extends SwidgeProtocol {
     /** @type {SwidgeTransaction[]} */
     const transactions = []
 
-    let route = await this._fetchRoute(chainId, options, recipient)
+    let route
+    let networkFee
+    let hash
 
-    if (!NordsternProtocol._isNative(route.src)) {
-      const spender = route.tx.to
-      const amount = BigInt(route.fromAmount)
-      const allowance = await this._getAllowance(route.src, spender, address)
+    try {
+      route = await this._fetchRoute(chainId, options, recipient)
 
-      if (allowance < amount && this._config.skipApproval) {
-        throw new NordsternInsufficientAllowanceError(
-          `The allowance for ${spender} is ${allowance}, but the swap needs ${amount}. Approve the input token first, or unset skipApproval.`,
-          { spender, allowance, required: amount }
-        )
-      }
+      if (!NordsternProtocol._isNative(route.src)) {
+        const spender = route.tx.to
+        const amount = BigInt(route.fromAmount)
+        const allowance = await this._getAllowance(route.src, spender, address)
 
-      if (allowance < amount) {
-        // Do not spend gas on an approval for a swap the fee limits would reject anyway.
-        await this._assertFeeLimits(route, chainId, await this._estimateNetworkFee(route), limits)
-
-        if (typeof this._account.approve !== 'function') {
-          throw new ValueError('The wallet account cannot approve ERC-20 tokens, which this swap requires.')
+        if (allowance < amount && this._config.skipApproval) {
+          throw new NordsternInsufficientAllowanceError(
+            `The allowance for ${spender} is ${allowance}, but the swap needs ${amount}. Approve the input token first, or unset skipApproval.`,
+            { spender, allowance, required: amount }
+          )
         }
 
-        // USDT on Ethereum rejects changing a non-zero allowance to another non-zero value.
-        if (chainId === 1 && route.src.toLowerCase() === USDT_ETHEREUM && allowance > 0n) {
-          const reset = await this._account.approve({ token: route.src, spender, amount: 0n })
-          transactions.push({ hash: reset.hash, chain: chainId, type: 'approval' })
-          await this._waitForApproval(reset.hash)
+        if (allowance < amount) {
+          // Do not spend gas on an approval for a swap the fee limits would reject anyway.
+          await this._assertFeeLimits(route, chainId, await this._estimateNetworkFee(route), limits)
+
+          if (typeof this._account.approve !== 'function') {
+            throw new ValueError('The wallet account cannot approve ERC-20 tokens, which this swap requires.')
+          }
+
+          // USDT on Ethereum rejects changing a non-zero allowance to another non-zero value.
+          if (chainId === 1 && route.src.toLowerCase() === USDT_ETHEREUM && allowance > 0n) {
+            const reset = await this._account.approve({ token: route.src, spender, amount: 0n })
+            transactions.push({ hash: reset.hash, chain: chainId, type: 'approval' })
+            await this._waitForApproval(reset.hash)
+          }
+
+          const approval = await this._account.approve({ token: route.src, spender, amount })
+          transactions.push({ hash: approval.hash, chain: chainId, type: 'approval' })
+          await this._waitForApproval(approval.hash)
+
+          // The approval took at least a block; refresh the route so the swap is not stale.
+          route = await this._fetchRoute(chainId, options, recipient)
         }
-
-        const approval = await this._account.approve({ token: route.src, spender, amount })
-        transactions.push({ hash: approval.hash, chain: chainId, type: 'approval' })
-        await this._waitForApproval(approval.hash)
-
-        // The approval took at least a block; refresh the route so the swap is not stale.
-        route = await this._fetchRoute(chainId, options, recipient)
       }
+
+      networkFee = await this._estimateNetworkFee(route)
+
+      await this._assertFeeLimits(route, chainId, networkFee, limits)
+
+      const sent = await this._account.sendTransaction({
+        to: route.tx.to,
+        data: route.tx.data,
+        value: BigInt(route.tx.value ?? 0)
+      })
+
+      hash = sent.hash
+    } catch (error) {
+      // Keep the approvals already on-chain visible to the caller.
+      if (transactions.length > 0 && error instanceof Error) error.transactions = [...transactions]
+      throw error
     }
-
-    const networkFee = await this._estimateNetworkFee(route)
-
-    await this._assertFeeLimits(route, chainId, networkFee, limits)
-
-    const { hash } = await this._account.sendTransaction({
-      to: route.tx.to,
-      data: route.tx.data,
-      value: BigInt(route.tx.value ?? 0)
-    })
 
     transactions.push({ hash, chain: chainId, type: 'source' })
 
