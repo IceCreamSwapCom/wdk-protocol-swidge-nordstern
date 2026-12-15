@@ -239,8 +239,10 @@ describe('NordsternProtocol', () => {
     test('should throw for exact-out quotes', async () => {
       const protocol = new NordsternProtocol(makeAccount(), { chainId: CHAIN_ID })
 
-      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, toTokenAmount: 1000n }))
-        .rejects.toThrow(ValueError)
+      const promise = protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, toTokenAmount: 1000n })
+
+      await expect(promise).rejects.toThrow(ValueError)
+      await expect(promise).rejects.toThrow('Nordstern only supports exact-in swaps')
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
@@ -255,7 +257,7 @@ describe('NordsternProtocol', () => {
       const protocol = new NordsternProtocol(makeAccount(), { chainId: CHAIN_ID })
 
       await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, toChain: String(CHAIN_ID), fromTokenAmount: 1n }))
-        .resolves.toBeDefined()
+        .resolves.toMatchObject({ toTokenAmount: 3_000_000_000n })
     })
 
     test('should throw on invalid token addresses', async () => {
@@ -265,11 +267,12 @@ describe('NordsternProtocol', () => {
         .rejects.toThrow(InvalidTokenError)
     })
 
-    test('should throw on a missing or zero amount', async () => {
+    test('should throw on a missing, zero or negative amount', async () => {
       const protocol = new NordsternProtocol(makeAccount(), { chainId: CHAIN_ID })
 
       await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC })).rejects.toThrow(ValueError)
       await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 0 })).rejects.toThrow(ValueError)
+      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: -1n })).rejects.toThrow('fromTokenAmount must be greater than zero.')
     })
 
     test('should convert decimal slippage to percent and pass the recipient', async () => {
@@ -288,6 +291,15 @@ describe('NordsternProtocol', () => {
       await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
 
       expect(aggregatorCalls()[0].searchParams.get('slippage')).toBe('1')
+    })
+
+    test('should prefer the call slippage over the default and send a slippage of 0 as is', async () => {
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID, defaultSlippage: 0.01 })
+
+      await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, slippage: 0.02 })
+      await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, slippage: 0 })
+
+      expect(aggregatorCalls().map(url => url.searchParams.get('slippage'))).toEqual(['2', '0'])
     })
 
     test('should send requests to the configured base URL with the configured referrer', async () => {
@@ -407,6 +419,16 @@ describe('NordsternProtocol', () => {
       expect(calls).toHaveLength(2)
       expect(calls[1].searchParams.get('slippage')).toBe('0.1666')
       expect(quote.toTokenAmountMin).toBe(2_995_000_000n)
+    })
+
+    test('should accept a minAmountOut equal to the route output', async () => {
+      routes = [makeRoute(), makeRoute({ minToAmount: '3000000000' })]
+      const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
+
+      const quote = await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, minAmountOut: 3_000_000_000n })
+
+      expect(aggregatorCalls()[1].searchParams.get('slippage')).toBe('0')
+      expect(quote.toTokenAmountMin).toBe(3_000_000_000n)
     })
 
     test('should throw if minAmountOut is above the best route', async () => {
@@ -684,7 +706,7 @@ describe('NordsternProtocol', () => {
 
       await expect(new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 2 })
         .swidge({ fromToken: NATIVE_TOKEN, toToken: USDC, fromTokenAmount: 10n ** 18n }))
-        .resolves.toBeDefined()
+        .resolves.toMatchObject({ hash: TX_HASH })
     })
 
     test('should compare the network fee with the output when the output is native', async () => {
@@ -709,7 +731,7 @@ describe('NordsternProtocol', () => {
 
       await expect(new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 2.5 })
         .swidge({ fromToken: USDC, toToken: DAI, fromTokenAmount: 3_000_000_000n }))
-        .resolves.toBeDefined()
+        .resolves.toMatchObject({ hash: TX_HASH })
 
       const priceUrl = new URL(fetchMock.mock.calls.map(([url]) => url).find(url => url.includes('/prices/')))
       expect(priceUrl.pathname).toBe(`/prices/${CHAIN_ID}`)
@@ -760,6 +782,28 @@ describe('NordsternProtocol', () => {
       await expect(protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
         .rejects.toThrow(MaximumFeeExceededError)
       expect(account.approve).not.toHaveBeenCalled()
+    })
+
+    test('should check the network fee limit before spending gas on an approval', async () => {
+      // 200k gas at 1 gwei = 0.0002 ETH = 2 bps of the 1 ETH output
+      routes = [makeRoute({ src: USDC, dst: NATIVE_TOKEN, fromAmount: '3000000000', toAmount: '1000000000000000000', minToAmount: '995000000000000000', tx: { to: GUARD, data: '0x01', value: '0' } })]
+      const account = makeAccount()
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 1 })
+
+      await expect(protocol.swidge({ fromToken: USDC, toToken: NATIVE_TOKEN, fromTokenAmount: 3_000_000_000n }))
+        .rejects.toThrow(MaximumFeeExceededError)
+      expect(account.approve).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      ['a string', String(CHAIN_ID)],
+      ['a bigint', BigInt(CHAIN_ID)]
+    ])('should accept the chain id as %s', async (_, chainId) => {
+      const protocol = new NordsternProtocol(makeAccount(), { chainId })
+
+      const result = await protocol.swidge({ fromToken: NATIVE_TOKEN, toToken: USDC, fromTokenAmount: 10n ** 18n })
+
+      expect(result.transactions).toEqual([{ hash: TX_HASH, chain: CHAIN_ID, type: 'source' }])
     })
   })
 
@@ -906,8 +950,10 @@ describe('NordsternProtocol', () => {
     test('swap should reject exact-out (tokenOutAmount)', async () => {
       const protocol = new NordsternProtocol(makeAccount(), { chainId: CHAIN_ID })
 
-      await expect(protocol.swap({ tokenIn: NATIVE_TOKEN, tokenOut: USDC, tokenOutAmount: 1n }))
-        .rejects.toThrow(ValueError)
+      const promise = protocol.swap({ tokenIn: NATIVE_TOKEN, tokenOut: USDC, tokenInAmount: 1n, tokenOutAmount: 1n })
+
+      await expect(promise).rejects.toThrow(ValueError)
+      await expect(promise).rejects.toThrow('Nordstern only supports exact-in swaps')
     })
 
     test('bridge and quoteBridge should be rejected as cross-chain operations', async () => {
@@ -1039,7 +1085,7 @@ describe('NordsternProtocol', () => {
       const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 100 })
 
       routes = [makeRoute({ ...nativeOut, toAmount: '1000000000000000000' })]
-      await expect(protocol.swidge({ fromToken: USDC, toToken: NATIVE_TOKEN, fromTokenAmount: 3_000_000_000n })).resolves.toBeDefined()
+      await expect(protocol.swidge({ fromToken: USDC, toToken: NATIVE_TOKEN, fromTokenAmount: 3_000_000_000n })).resolves.toMatchObject({ hash: TX_HASH })
 
       routes = [makeRoute({ ...nativeOut, toAmount: '0' })]
       await expect(protocol.swidge({ fromToken: USDC, toToken: NATIVE_TOKEN, fromTokenAmount: 3_000_000_000n }))
