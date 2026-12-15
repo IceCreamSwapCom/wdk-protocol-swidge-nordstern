@@ -807,6 +807,75 @@ describe('NordsternProtocol', () => {
     })
   })
 
+  describe('swidge errors after an approval was sent', () => {
+    const swidgeWeth = { fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }
+    const approval = { hash: APPROVAL_HASH, chain: CHAIN_ID, type: 'approval' }
+
+    beforeEach(() => {
+      routes = [makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01', value: '0' } })]
+    })
+
+    test('should carry the approval when it is dropped', async () => {
+      const account = makeAccount({ waitForTransaction: jest.fn(async (hash) => ({ hash, finality: 'dropped' })) })
+
+      const error = await new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge(swidgeWeth).catch(e => e)
+
+      expect(error).toBeInstanceOf(NordsternApprovalError)
+      expect(error.transactions).toEqual([approval])
+    })
+
+    test('should carry the approval when the route refresh fails', async () => {
+      let calls = 0
+      mockApi({ aggregator: () => ++calls === 1 ? jsonResponse(200, routes[0]) : jsonResponse(500, { error: 'upstream failed' }) })
+
+      const error = await new NordsternProtocol(makeAccount(), { chainId: CHAIN_ID }).swidge(swidgeWeth).catch(e => e)
+
+      expect(error).toBeInstanceOf(ProviderError)
+      expect(error.message).toBe('upstream failed')
+      expect(error.transactions).toEqual([approval])
+    })
+
+    test('should carry the approval when the refreshed route exceeds a fee limit', async () => {
+      routes.push(makeRoute({ src: WETH, toAmount: '2985000000', convenienceFeeAmount: '15000000', tx: { to: GUARD, data: '0x02', value: '0' } }))
+      const protocol = new NordsternProtocol(makeAccount(), { chainId: CHAIN_ID, convenienceFee: 0.005, convenienceFeeRecipient: FEE_RECIPIENT, maxProtocolFeeBps: 1 })
+
+      const error = await protocol.swidge(swidgeWeth).catch(e => e)
+
+      expect(error).toBeInstanceOf(MaximumFeeExceededError)
+      expect(error.transactions).toEqual([approval])
+    })
+
+    test('should carry the approval when sending the swap fails', async () => {
+      const rejected = new Error('user rejected the request')
+      const account = makeAccount({ sendTransaction: jest.fn(async () => { throw rejected }) })
+
+      await expect(new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge(swidgeWeth)).rejects.toBe(rejected)
+      expect(rejected.transactions).toEqual([approval])
+    })
+
+    test('should carry the USDT reset and the approval on Ethereum', async () => {
+      routes = [makeRoute({ src: USDT_ETHEREUM, fromAmount: '1000000', tx: { to: GUARD, data: '0x01', value: '0' } })]
+      const send = makeRpc({ eth_chainId: () => '0x1' })
+      const rejected = new Error('user rejected the request')
+      const account = makeAccount({ _provider: { send }, getAllowance: jest.fn(async () => 1n), sendTransaction: jest.fn(async () => { throw rejected }) })
+
+      await expect(new NordsternProtocol(account, { chainId: 1 }).swidge({ fromToken: USDT_ETHEREUM, toToken: USDC, fromTokenAmount: 1_000_000n })).rejects.toBe(rejected)
+      expect(rejected.transactions).toEqual([
+        { hash: RESET_HASH, chain: 1, type: 'approval' },
+        { hash: APPROVAL_HASH, chain: 1, type: 'approval' }
+      ])
+    })
+
+    test('should not add transactions to an error thrown before anything was sent', async () => {
+      routes = [makeRoute()]
+      const rejected = new Error('user rejected the request')
+      const account = makeAccount({ sendTransaction: jest.fn(async () => { throw rejected }) })
+
+      await expect(new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge({ fromToken: NATIVE_TOKEN, toToken: USDC, fromTokenAmount: 10n ** 18n })).rejects.toBe(rejected)
+      expect(rejected).not.toHaveProperty('transactions')
+    })
+  })
+
   describe('getSwidgeStatus', () => {
     test('should successfully return the status of an operation', async () => {
       const account = makeAccount()

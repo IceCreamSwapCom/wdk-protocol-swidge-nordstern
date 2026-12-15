@@ -157,6 +157,8 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 | `ProviderRequiredError` | An RPC read is needed (for example `getSwidgeStatus`) but there is no account and no `provider`. | Pass `provider`, or create the protocol with an account connected to one. |
 | `NoSuchElementError` | `getSwidgeStatus` for a hash the network does not know. | Check the id. A transaction sent moments ago may not have reached the node yet: poll again shortly. |
 
+An error that `swidge` throws after an approval was sent carries `transactions`: the approvals already on-chain, in the same shape as the result's `transactions`. Nothing is sent again on the next call if the allowance is already enough.
+
 The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
 
 Every error class above, WDK's base `WdkError`, the `SwapError` and `BridgeError` thrown by the inherited `swap` and `bridge` methods, and the `SwidgeErrorReason`, `ProviderErrorReason`, `SwapErrorReason`, `BridgeErrorReason` and `NordsternErrorReason` reason maps can be imported from this package:

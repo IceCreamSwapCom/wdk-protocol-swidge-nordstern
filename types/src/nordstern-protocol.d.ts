@@ -169,6 +169,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * approves exactly the input amount and waits for the approval to be mined, then fetches a fresh
      * route and sends the swap. Fee limits are checked before the approval and again before the swap.
      * With `skipApproval`, no approval is sent; a too-low allowance throws before anything is sent.
+     * An error thrown after an approval was sent carries `transactions`, the transactions sent so far.
      *
      * @param {SwidgeOptions} options - The swidge options.
      * @param {SwidgeProtocolConfig} [config] - Per-call overrides of `maxNetworkFeeBps` and `maxProtocolFeeBps`.

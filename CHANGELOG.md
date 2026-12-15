@@ -18,4 +18,5 @@ Record every release. For each breaking change, add the steps callers need to mi
 - Optional convenience fee (`convenienceFee`, `convenienceFeeRecipient`), reported as `protocol` (Nordstern's 20%) and `affiliate` (integrator's 80%) fees.
 - `minAmountOut` support by tightening the slippage.
 - `getSwidgeStatus` from on-chain state, `getSupportedChains` from the live Nordstern API.
+- Errors that `swidge` throws after an approval was sent carry `transactions`, so the approval is never lost.
 - `NordsternNoRouteError`, `NordsternApprovalError` and `NordsternInsufficientAllowanceError`, with the reasons in `NordsternErrorReason`, and re-exports of the WDK errors and interfaces the module uses.
