@@ -152,11 +152,11 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @throws {ValueError} If `toChain` differs from the source chain.
      * @throws {ValueError} If `toTokenAmount` is set (exact-out).
      * @throws {ValueError} If no chain id is configured and no provider is available.
-     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
+     * @throws {ValueError} If no chain id is configured and `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      * @throws {ValueError} If the Nordstern API rejects the request parameters.
      * @throws {ValueError} If the Nordstern API does not serve the chain.
      * @throws {InvalidTokenError} If the from or to token is not a valid address.
-     * @throws {ProviderError} If the Nordstern API or the RPC provider fails.
+     * @throws {ProviderError} If the Nordstern API fails, or the RPC provider fails to return the chain id.
      * @throws {NordsternNoRouteError} If no route is found (reason `NO_ROUTE`).
      * @throws {SwidgeError} If `minAmountOut` is above the best route's guaranteed output (reason `COULD_NOT_MET_THRESHOLD`).
      */
@@ -200,7 +200,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * Retrieves the current status of an in-flight swidge.
      *
      * A Nordstern swap is a single same-chain transaction, so the status is read from the chain:
-     * `pending` until it is mined, then `completed` (output delivered) or `failed` (reverted or dropped).
+     * `pending` until it is mined, then `completed` (output delivered) or `failed` (reverted, or dropped when the wallet account reports it).
      *
      * @param {string} id - The id returned by {@link swidge} (`'<chainId>:<txHash>'`), or a bare transaction hash.
      * @param {SwidgeStatusOptions} [options] - `fromChain` is used when `id` is a bare transaction hash.
@@ -212,7 +212,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @throws {ProviderError} If the RPC provider fails to return the transaction or the chain id.
      * @throws {NoSuchElementError} If the network has no transaction with this hash.
      * @throws {ProviderRequiredError} If the wallet account is not connected to a provider.
-     * @throws {ProviderRequiredError} If no wallet account is given and `config.provider` is not set.
+     * @throws {ProviderRequiredError} If `config.chainId` is set and neither a wallet account nor `config.provider` is given.
      */
     getSwidgeStatus(id: string, options?: SwidgeStatusOptions): Promise<SwidgeStatusResult>;
     /**
@@ -314,7 +314,8 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @param {string} spender - The address allowed to spend the tokens.
      * @param {string} owner - The address that holds the tokens.
      * @returns {Promise<bigint>} The allowance, in the token's base units.
-     * @throws {ProviderRequiredError} If the wallet account is not connected to a provider, or it has no `getAllowance` and no RPC provider is available.
+     * @throws {ProviderRequiredError} If the wallet account's `getAllowance` needs a provider and the account is not connected to one.
+     * @throws {ProviderRequiredError} If the wallet account has no `getAllowance` and no RPC provider is available.
      * @throws {ProviderError} If the allowance request fails.
      * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
@@ -338,8 +339,8 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @returns {Promise<void>} Resolves once the approval is mined and succeeded.
      * @throws {NordsternApprovalError} If the approval reverted or was dropped.
      * @throws {NordsternApprovalError} If the approval is not mined within `approvalTimeout`.
-     * @throws {ProviderRequiredError} If the account has no `waitForTransaction` and no RPC provider is available.
-     * @throws {ProviderError} If the account has no `waitForTransaction` and a receipt request fails.
+     * @throws {ProviderRequiredError} If no provider is available to read the approval's status.
+     * @throws {ProviderError} If a request for the approval's status fails.
      * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
     protected _waitForApproval(hash: string): Promise<void>;

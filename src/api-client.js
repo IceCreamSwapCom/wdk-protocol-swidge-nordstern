@@ -21,7 +21,7 @@ import { NordsternNoRouteError } from './errors.js'
 /** The public Nordstern API. */
 export const DEFAULT_BASE_URL = 'https://api.nordstern.finance'
 
-/** The value sent in the Referer header, so Nordstern can attribute WDK traffic. */
+/** The default Referer header value sent to the Nordstern API. */
 export const DEFAULT_REFERRER = 'https://wdk.tether.io'
 
 /** The default request timeout, in milliseconds. */
