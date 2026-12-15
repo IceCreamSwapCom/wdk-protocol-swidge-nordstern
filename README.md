@@ -195,6 +195,19 @@ Built and tested for `@tetherto/wdk-wallet-evm` accounts. Accounts need `getAddr
 - Chains the API serves but this version does not know yet are listed with the API's chain name and `'NATIVE'` as the native token symbol.
 - Live quotes were checked on every chain the API lists (December 2026): 73 of 79 returned a route. On Celo, Flare, Songbird, Story and Reya the API found no route beyond wrapping the native token, and on Ultron it answered every request with a simulation error. These chains stay listed because the API serves them; quotes there throw `NordsternNoRouteError` or `ProviderError` until liquidity is indexed.
 
+## Requests and data
+
+The module talks only to the Nordstern API (`baseUrl`, default `https://api.nordstern.finance`) and to the RPC of the wallet account or `config.provider`. It sends no telemetry and writes no logs.
+
+| Request | When | What it sends |
+|---|---|---|
+| `GET /aggregator/{chainId}` | `quoteSwidge`, and `swidge` (again after an approval, or to meet `minAmountOut`) | Input and output token, amount, slippage, recipient (the account address unless `recipient` is set; a fixed placeholder for quotes without an account), and `convenienceFee` with its recipient when configured |
+| `GET /prices/{chainId}` | Token-to-token swaps with `maxNetworkFeeBps` set, to convert the network fee | The native token and the input token |
+| `GET /chains` | `getSupportedChains`, once per instance | Nothing |
+| JSON-RPC | Chain id (when `chainId` is not set), gas price, token decimals and allowance, receipts for approvals and `getSwidgeStatus` | Standard `eth_*` calls to your own provider |
+
+Every API request carries the `Referer` header (`referrer`, default `https://wdk.tether.io`) and, when `apiKey` is set, `Authorization: Bearer <apiKey>`.
+
 ## Rate limits
 
 Quote requests (`/aggregator`) are rate limited. With an `apiKey` they count against your project's own limit. Without one they share limits with other clients: per `Referer`, so set `referrer` to your app rather than relying on the shared WDK default, and per network. Past a limit the API answers HTTP 429, which surfaces as a `ProviderError` whose message says how long to wait. See the [Nordstern rate limits](https://docs.nordstern.finance/rate-limits). Need a higher limit? Create a free account at [portal.nordstern.finance](https://portal.nordstern.finance) and pass its key as `apiKey`.
@@ -209,11 +222,12 @@ Fetch quotes on user activity rather than on idle polling.
 npm install
 npm test          # unit tests (mocked API and account)
 npm run lint      # standard
-npm run build:types
 node tests/e2e/live-quote.js   # live quotes on Base and Arbitrum, no wallet needed
 ```
 
 **Real funds:** with `E2E_SWAP=1` and `WDK_SEED_PHRASE` set, `live-quote.js` also sends two real swaps on Base mainnet from account 0 of that seed phrase (0.0001 ETH to USDC, then the USDC back). Use a throwaway wallet holding only a little ETH, and set the variables in your own shell; never commit them. `E2E_RPC` overrides the Base RPC URL.
+
+`types/` is maintained by hand: do not regenerate it with `npm run build:types`, which leaves out the swidge methods whose signatures match the base class.
 
 `tests/wdk-core.test.js` loads the module through `@tetherto/wdk` exactly as an app does (`registerWallet`, `registerProtocol`, `getSwidgeProtocol`).
 
