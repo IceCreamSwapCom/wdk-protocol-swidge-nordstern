@@ -43,7 +43,6 @@ export const DEFAULT_TIMEOUT: 20000;
  * @property {string} [referrer] - The Referer header value (default: 'https://wdk.tether.io').
  * @property {string} [apiKey] - A Nordstern API key, sent as a Bearer token.
  * @property {number} [timeout] - The request timeout, in milliseconds (default: 20,000).
- * @property {typeof fetch} [fetch] - A fetch implementation (defaults to the global fetch).
  */
 /**
  * A minimal client for the Nordstern HTTP API.
@@ -52,9 +51,9 @@ export default class NordsternApiClient {
     /**
      * Creates a new API client.
      *
-     * @param {NordsternApiClientConfig} [config] - The client configuration.
+     * @param {NordsternApiClientConfig} config - The client configuration.
      */
-    constructor(config?: NordsternApiClientConfig);
+    constructor(config: NordsternApiClientConfig);
     /** @private */
     private _baseUrl;
     /** @private */
@@ -63,8 +62,6 @@ export default class NordsternApiClient {
     private _apiKey;
     /** @private */
     private _timeout;
-    /** @private */
-    private _fetch;
     /**
      * Requests the best route for a same-chain swap.
      *
@@ -196,8 +193,4 @@ export type NordsternApiClientConfig = {
      * - The request timeout, in milliseconds (default: 20,000).
      */
     timeout?: number;
-    /**
-     * - A fetch implementation (defaults to the global fetch).
-     */
-    fetch?: typeof fetch;
 };

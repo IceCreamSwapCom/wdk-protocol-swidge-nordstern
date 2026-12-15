@@ -69,7 +69,6 @@ export const DEFAULT_TIMEOUT = 20_000
  * @property {string} [referrer] - The Referer header value (default: 'https://wdk.tether.io').
  * @property {string} [apiKey] - A Nordstern API key, sent as a Bearer token.
  * @property {number} [timeout] - The request timeout, in milliseconds (default: 20,000).
- * @property {typeof fetch} [fetch] - A fetch implementation (defaults to the global fetch).
  */
 
 /**
@@ -79,9 +78,9 @@ export default class NordsternApiClient {
   /**
    * Creates a new API client.
    *
-   * @param {NordsternApiClientConfig} [config] - The client configuration.
+   * @param {NordsternApiClientConfig} config - The client configuration.
    */
-  constructor (config = {}) {
+  constructor (config) {
     /** @private */
     this._baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 
@@ -93,9 +92,6 @@ export default class NordsternApiClient {
 
     /** @private */
     this._timeout = config.timeout ?? DEFAULT_TIMEOUT
-
-    /** @private */
-    this._fetch = config.fetch
   }
 
   /**
@@ -141,15 +137,13 @@ export default class NordsternApiClient {
     const search = query ? `?${new URLSearchParams(query)}` : ''
     const url = `${this._baseUrl}${path}${search}`
 
-    const fetchImpl = this._fetch ?? globalThis.fetch
-
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this._timeout)
 
     let response
 
     try {
-      response = await fetchImpl(url, {
+      response = await globalThis.fetch(url, {
         method: 'GET',
         headers: {
           Accept: 'application/json',
