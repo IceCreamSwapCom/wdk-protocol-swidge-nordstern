@@ -138,6 +138,105 @@ export default class NordsternProtocol extends SwidgeProtocol {
     /** @private */
     private _supportedChains;
     /**
+     * Quotes the estimated costs and output of a swidge operation.
+     * Returns a non-binding quote; the actual execution is performed by {@link swidge}.
+     *
+     * Nordstern quotes same-chain, exact-in swaps only.
+     * Works without an account. The network fee is included when a provider is available (the
+     * account's, or `config.provider`). Without a provider, or when gas cannot be priced, the
+     * network fee is left out.
+     *
+     * @param {SwidgeOptions} options - The swidge options.
+     * @returns {Promise<SwidgeQuote>} The quoted swidge details.
+     * @throws {ValueError} If the options are not valid.
+     * @throws {ValueError} If `toChain` differs from the source chain.
+     * @throws {ValueError} If `toTokenAmount` is set (exact-out).
+     * @throws {ValueError} If no chain id is configured and no provider is available.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
+     * @throws {ValueError} If the Nordstern API rejects the request parameters.
+     * @throws {ValueError} If the Nordstern API does not serve the chain.
+     * @throws {InvalidTokenError} If the from or to token is not a valid address.
+     * @throws {ProviderError} If the Nordstern API or the RPC provider fails.
+     * @throws {NordsternNoRouteError} If no route is found (reason `NO_ROUTE`).
+     * @throws {SwidgeError} If `minAmountOut` is above the best route's guaranteed output (reason `COULD_NOT_MET_THRESHOLD`).
+     */
+    quoteSwidge(options: SwidgeOptions): Promise<SwidgeQuote>;
+    /**
+     * Executes a swidge operation.
+     *
+     * Nordstern executes same-chain, exact-in swaps only.
+     * If the input is an ERC-20 token and the Guard Contract's allowance is too low, the method first
+     * approves exactly the input amount and waits for the approval to be mined, then fetches a fresh
+     * route and sends the swap. Fee limits are checked before the approval and again before the swap.
+     * With `skipApproval`, no approval is sent; a too-low allowance throws before anything is sent.
+     *
+     * @param {SwidgeOptions} options - The swidge options.
+     * @param {SwidgeProtocolConfig} [config] - Per-call overrides of `maxNetworkFeeBps` and `maxProtocolFeeBps`.
+     * @returns {Promise<SwidgeResult>} The swidge execution result. Its id is `'<chainId>:<swapTxHash>'`.
+     * @throws {AccountRequiredError} If the protocol was not created with a full wallet account.
+     * @throws {ValueError} If the options are not valid.
+     * @throws {ValueError} If `toChain` differs from the source chain.
+     * @throws {ValueError} If `toTokenAmount` is set (exact-out).
+     * @throws {ValueError} If no chain id is configured and no provider is available.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
+     * @throws {ValueError} If the Nordstern API rejects the request parameters.
+     * @throws {ValueError} If the Nordstern API does not serve the chain.
+     * @throws {ValueError} If an approval is needed and the wallet account cannot approve ERC-20 tokens.
+     * @throws {InvalidTokenError} If the from or to token is not a valid address.
+     * @throws {ProviderError} If the Nordstern API or the RPC provider fails.
+     * @throws {ProviderRequiredError} If the wallet account is not connected to a provider.
+     * @throws {DisposalError} If the wallet account has been disposed.
+     * @throws {MaximumFeeExceededError} If the approval or swap transaction costs more than the wallet account's `transactionMaxFee`.
+     * @throws {MaximumFeeExceededError} If a fee exceeds `maxNetworkFeeBps` or `maxProtocolFeeBps`.
+     * @throws {MaximumFeeExceededError} If the network fee cannot be estimated or converted, so `maxNetworkFeeBps` cannot be checked.
+     * @throws {NordsternNoRouteError} If no route is found (reason `NO_ROUTE`).
+     * @throws {SwidgeError} If `minAmountOut` is above the best route's guaranteed output (reason `COULD_NOT_MET_THRESHOLD`).
+     * @throws {NordsternApprovalError} If the approval reverts or is dropped.
+     * @throws {NordsternApprovalError} If the approval is not mined within `approvalTimeout`.
+     * @throws {NordsternInsufficientAllowanceError} If `skipApproval` is set and the allowance is too low.
+     */
+    swidge(options: SwidgeOptions, config?: SwidgeProtocolConfig): Promise<SwidgeResult>;
+    /**
+     * Retrieves the current status of an in-flight swidge.
+     *
+     * A Nordstern swap is a single same-chain transaction, so the status is read from the chain:
+     * `pending` until it is mined, then `completed` (output delivered) or `failed` (reverted or dropped).
+     *
+     * @param {string} id - The id returned by {@link swidge} (`'<chainId>:<txHash>'`), or a bare transaction hash.
+     * @param {SwidgeStatusOptions} [options] - `fromChain` is used when `id` is a bare transaction hash.
+     * @returns {Promise<SwidgeStatusResult>} The current status.
+     * @throws {ValueError} If the id is not valid.
+     * @throws {ValueError} If the id, or `options.fromChain` for a bare hash, names another chain than this protocol's.
+     * @throws {ValueError} If no chain id is configured and no provider is available.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
+     * @throws {ProviderError} If the RPC provider fails to return the transaction or the chain id.
+     * @throws {NoSuchElementError} If the network has no transaction with this hash.
+     * @throws {ProviderRequiredError} If the wallet account is not connected to a provider.
+     * @throws {ProviderRequiredError} If no wallet account is given and `config.provider` is not set.
+     */
+    getSwidgeStatus(id: string, options?: SwidgeStatusOptions): Promise<SwidgeStatusResult>;
+    /**
+     * Retrieves the chains supported by the provider for swidge operations.
+     *
+     * The list is fetched from the Nordstern API and cached per instance.
+     *
+     * @returns {Promise<SwidgeSupportedChain[]>} The supported chains.
+     * @throws {ProviderError} If the Nordstern API cannot be reached or fails.
+     * @throws {ValueError} If the Nordstern API rejects the request.
+     */
+    getSupportedChains(): Promise<SwidgeSupportedChain[]>;
+    /**
+     * Retrieves the tokens supported by the provider for swidge operations.
+     *
+     * Not implemented: Nordstern routes any token with indexed liquidity by its address and has no
+     * token list. Pass token addresses directly to {@link quoteSwidge} and {@link swidge}.
+     *
+     * @param {SwidgeSupportedTokensOptions} [options] - Optional filters for chain- or route-scoped token discovery. Ignored: Nordstern has no token list.
+     * @returns {Promise<SwidgeSupportedToken[]>} Never returns.
+     * @throws {NotImplementedError} Always: Nordstern has no token list.
+     */
+    getSupportedTokens(options?: SwidgeSupportedTokensOptions): Promise<SwidgeSupportedToken[]>;
+    /**
      * Validates the options of a quote or swap.
      *
      * @protected
