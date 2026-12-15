@@ -116,6 +116,15 @@ const TX_HASH_REGEX = /^0x[0-9a-fA-F]{64}$/
  * (`toTokenAmount`) are not supported and throw a {@link ValueError}.
  */
 export default class NordsternProtocol extends SwidgeProtocol {
+  // A field, so the declarations keep the Nordstern config type instead of the base one.
+  /**
+   * The Nordstern protocol configuration.
+   *
+   * @protected
+   * @type {NordsternProtocolConfig}
+   */
+  _config
+
   /**
    * Creates a new Nordstern swidge protocol without a wallet account (quotes, discovery, and status when `config.provider` is set).
    *
@@ -159,12 +168,6 @@ export default class NordsternProtocol extends SwidgeProtocol {
 
     NordsternProtocol._validateConfig(config)
 
-    /**
-     * The Nordstern protocol configuration.
-     *
-     * @protected
-     * @type {NordsternProtocolConfig}
-     */
     this._config = config
 
     /**

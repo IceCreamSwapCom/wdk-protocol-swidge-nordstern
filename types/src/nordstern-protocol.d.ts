@@ -119,6 +119,13 @@ export default class NordsternProtocol extends SwidgeProtocol {
      */
     constructor(account: IWalletAccount, config?: NordsternProtocolConfig);
     /**
+     * The Nordstern protocol configuration.
+     *
+     * @protected
+     * @type {NordsternProtocolConfig}
+     */
+    protected _config: NordsternProtocolConfig;
+    /**
      * The Nordstern API client.
      *
      * @private
