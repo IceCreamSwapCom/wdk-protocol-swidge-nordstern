@@ -159,6 +159,25 @@ describe('NordsternProtocol', () => {
       expect(() => new NordsternProtocol(undefined, { chainId: CHAIN_ID, defaultSlippage: 5 })).toThrow(ValueError)
     })
 
+    test.each([
+      ['a convenience fee of 0 without a recipient', { convenienceFee: 0 }],
+      ['a convenience fee of exactly 10%', { convenienceFee: 0.1, convenienceFeeRecipient: FEE_RECIPIENT }],
+      ['a default slippage of 0', { defaultSlippage: 0 }]
+    ])('should accept %s', (_, config) => {
+      expect(() => new NordsternProtocol(undefined, { chainId: CHAIN_ID, ...config })).not.toThrow()
+    })
+
+    test.each([
+      ['a negative convenience fee', { convenienceFee: -0.01, convenienceFeeRecipient: FEE_RECIPIENT }, 'convenienceFee must be a number between 0 and 0.1 (10%).'],
+      ['a negative default slippage', { defaultSlippage: -0.01 }, 'defaultSlippage must be a decimal between 0 and 1 (e.g. 0.005 for 0.5%).'],
+      ['a chain id of 0', { chainId: 0 }, "Invalid chainId: '0'."]
+    ])('should reject %s', (_, config, message) => {
+      const create = () => new NordsternProtocol(undefined, { chainId: CHAIN_ID, ...config })
+
+      expect(create).toThrow(ValueError)
+      expect(create).toThrow(message)
+    })
+
     test('should reject an invalid chain id', () => {
       expect(() => new NordsternProtocol(undefined, { chainId: 'base' })).toThrow(ValueError)
     })
@@ -201,10 +220,10 @@ describe('NordsternProtocol', () => {
       await expect(quote()).rejects.toMatchObject({ name: 'ProviderError', reason: 'UNAUTHORIZED' })
 
       mockApi({ aggregator: () => ({ ...jsonResponse(429), headers: new Headers({ 'Retry-After': '3' }) }) })
-      await expect(quote()).rejects.toThrow('Retry after 3 s')
+      await expect(quote()).rejects.toMatchObject({ name: 'ProviderError', reason: 'INTERNAL_SERVER_ERROR', message: 'The Nordstern API rate limit was reached. Retry after 3 s. An API key gives your project its own limit.' })
 
       mockApi({ aggregator: () => jsonResponse(429) })
-      await expect(quote()).rejects.toThrow('rate limit was reached. An API key')
+      await expect(quote()).rejects.toMatchObject({ name: 'ProviderError', reason: 'INTERNAL_SERVER_ERROR', message: 'The Nordstern API rate limit was reached. An API key gives your project its own limit.' })
     })
 
     test('should send the API key as a Bearer token', async () => {
@@ -292,16 +311,20 @@ describe('NordsternProtocol', () => {
     test('should throw on an invalid slippage', async () => {
       const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
 
-      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, slippage: 1 }))
-        .rejects.toThrow(new ValueError('slippage must be a decimal between 0 and 1 (e.g. 0.005 for 0.5%).'))
+      const error = await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, slippage: 1 }).catch(e => e)
+
+      expect(error).toBeInstanceOf(ValueError)
+      expect(error.message).toBe('slippage must be a decimal between 0 and 1 (e.g. 0.005 for 0.5%).')
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
     test('should throw on a minAmountOut that is not an integer amount', async () => {
       const protocol = new NordsternProtocol(undefined, { chainId: CHAIN_ID })
 
-      await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, minAmountOut: '1.5' }))
-        .rejects.toThrow(new ValueError('minAmountOut must be an integer amount in base units.'))
+      const error = await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n, minAmountOut: '1.5' }).catch(e => e)
+
+      expect(error).toBeInstanceOf(ValueError)
+      expect(error.message).toBe('minAmountOut must be an integer amount in base units.')
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
@@ -321,6 +344,18 @@ describe('NordsternProtocol', () => {
       const quote = await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
 
       expect(quote.fees[0]).toMatchObject({ type: 'network', amount: 400_000n })
+    })
+
+    test('should price gas with config.provider over the account provider', async () => {
+      const request = jest.fn(async () => '0x2')
+      const account = makeAccount()
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, provider: { request } })
+
+      const quote = await protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
+
+      expect(quote.fees[0]).toEqual(expect.objectContaining({ type: 'network', amount: 400_000n }))
+      expect(request).toHaveBeenCalledWith({ method: 'eth_gasPrice', params: [] })
+      expect(account._provider.send).not.toHaveBeenCalled()
     })
 
     test('should leave out the network fee when gas cannot be priced', async () => {
@@ -390,7 +425,7 @@ describe('NordsternProtocol', () => {
       const promise = protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n })
 
       await expect(promise).rejects.toThrow(NordsternNoRouteError)
-      await expect(promise).rejects.toThrow('no swap route found')
+      await expect(promise).rejects.toMatchObject({ reason: 'NO_ROUTE', message: 'no swap route found' })
     })
 
     test('should throw a value error on HTTP 400 and on an unsupported chain (404)', async () => {
@@ -416,7 +451,7 @@ describe('NordsternProtocol', () => {
 
       mockApi({ aggregator: () => jsonResponse(403) })
       await expect(protocol.quoteSwidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 1n }))
-        .rejects.toThrow(ProviderError)
+        .rejects.toMatchObject({ name: 'ProviderError', reason: 'FORBIDDEN' })
     })
   })
 
@@ -428,6 +463,7 @@ describe('NordsternProtocol', () => {
       const result = await protocol.swidge({ fromToken: NATIVE_TOKEN, toToken: USDC, fromTokenAmount: 10n ** 18n })
 
       expect(account.approve).not.toHaveBeenCalled()
+      expect(Object.fromEntries(aggregatorCalls()[0].searchParams)).toEqual({ src: NATIVE_TOKEN, dst: USDC, amount: '1000000000000000000', recipient: ADDRESS, slippage: '0.5' })
       expect(account.sendTransaction).toHaveBeenCalledWith({ to: GUARD, data: '0xdeadbeef', value: 10n ** 18n })
       expect(result).toEqual({
         id: `${CHAIN_ID}:${TX_HASH}`,
@@ -503,9 +539,25 @@ describe('NordsternProtocol', () => {
 
       const result = await protocol.swidge({ fromToken: USDT_ETHEREUM, toToken: USDC, fromTokenAmount: 1_000_000n })
 
-      expect(account.approve.mock.calls.map(([o]) => o.amount)).toEqual([0n, 1_000_000n])
+      expect(account.approve.mock.calls).toEqual([
+        [{ token: USDT_ETHEREUM, spender: GUARD, amount: 0n }],
+        [{ token: USDT_ETHEREUM, spender: GUARD, amount: 1_000_000n }]
+      ])
       expect(account.waitForTransaction.mock.calls).toEqual([[RESET_HASH, { timeout: 120_000 }], [APPROVAL_HASH, { timeout: 120_000 }]])
       expect(result.transactions.map(t => t.hash)).toEqual([RESET_HASH, APPROVAL_HASH, TX_HASH])
+    })
+
+    test.each([
+      ['another token on Ethereum', 1, WETH],
+      ['USDT on another chain', CHAIN_ID, USDT_ETHEREUM]
+    ])('should not reset a non-zero allowance for %s', async (_, chainId, token) => {
+      routes = [makeRoute({ src: token, fromAmount: '1000000', tx: { to: GUARD, data: '0x01', value: '0' } })]
+      const account = makeAccount({ getAllowance: jest.fn(async () => 5n) })
+      const protocol = new NordsternProtocol(account, { chainId })
+
+      await protocol.swidge({ fromToken: token, toToken: USDC, fromTokenAmount: 1_000_000n })
+
+      expect(account.approve.mock.calls).toEqual([[{ token, spender: GUARD, amount: 1_000_000n }]])
     })
 
     test('should not reset a zero USDT allowance on Ethereum', async () => {
@@ -534,7 +586,7 @@ describe('NordsternProtocol', () => {
       const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID })
 
       await expect(protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
-        .rejects.toThrow(new NordsternApprovalError(`The approval transaction '${APPROVAL_HASH}' failed.`))
+        .rejects.toMatchObject({ name: 'NordsternApprovalError', reason: 'APPROVAL_FAILED', message: `The approval transaction '${APPROVAL_HASH}' failed.` })
       expect(account.sendTransaction).not.toHaveBeenCalled()
     })
 
@@ -658,6 +710,10 @@ describe('NordsternProtocol', () => {
       await expect(new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 2.5 })
         .swidge({ fromToken: USDC, toToken: DAI, fromTokenAmount: 3_000_000_000n }))
         .resolves.toBeDefined()
+
+      const priceUrl = new URL(fetchMock.mock.calls.map(([url]) => url).find(url => url.includes('/prices/')))
+      expect(priceUrl.pathname).toBe(`/prices/${CHAIN_ID}`)
+      expect(priceUrl.searchParams.get('token')).toBe(`${NATIVE_TOKEN},${USDC}`)
     })
 
     test('should reject when the network fee cannot be converted', async () => {
@@ -668,6 +724,31 @@ describe('NordsternProtocol', () => {
       await expect(new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 100 })
         .swidge({ fromToken: USDC, toToken: DAI, fromTokenAmount: 3_000_000_000n }))
         .rejects.toThrow('cannot be checked')
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should check fee limits again on the route refreshed after the approval', async () => {
+      routes = [
+        makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01', value: '0' } }),
+        makeRoute({ src: WETH, toAmount: '2985000000', convenienceFeeAmount: '15000000', tx: { to: GUARD, data: '0x02', value: '0' } })
+      ]
+      const account = makeAccount()
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, convenienceFee: 0.005, convenienceFeeRecipient: FEE_RECIPIENT, maxProtocolFeeBps: 1 })
+
+      await expect(protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
+        .rejects.toThrow(MaximumFeeExceededError)
+      expect(account.approve).toHaveBeenCalledTimes(1)
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should reject when the native token has no USD price', async () => {
+      routes = [makeRoute({ src: USDC, dst: DAI, fromAmount: '3000000000', tx: { to: GUARD, data: '0x01', value: '0' } })]
+      mockApi({ prices: () => jsonResponse(200, { [USDC]: 1 }) })
+      const account = makeAccount({ getAllowance: jest.fn(async () => 10n ** 30n) })
+
+      await expect(new NordsternProtocol(account, { chainId: CHAIN_ID, maxNetworkFeeBps: 100 })
+        .swidge({ fromToken: USDC, toToken: DAI, fromTokenAmount: 3_000_000_000n }))
+        .rejects.toThrow(MaximumFeeExceededError)
       expect(account.sendTransaction).not.toHaveBeenCalled()
     })
 
@@ -918,7 +999,7 @@ describe('NordsternProtocol', () => {
       const account = makeAccount({ _provider: { send }, waitForTransaction: undefined })
 
       await expect(new NordsternProtocol(account, { chainId: CHAIN_ID }).swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
-        .rejects.toThrow('reverted')
+        .rejects.toMatchObject({ name: 'NordsternApprovalError', reason: 'APPROVAL_FAILED', message: `The approval transaction '${APPROVAL_HASH}' reverted.` })
       expect(account.sendTransaction).not.toHaveBeenCalled()
     })
 
@@ -932,7 +1013,7 @@ describe('NordsternProtocol', () => {
         const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, approvalTimeout: 3_000 })
 
         const assertion = expect(protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
-          .rejects.toThrow('not mined within 3000 ms')
+          .rejects.toMatchObject({ name: 'NordsternApprovalError', reason: 'APPROVAL_FAILED', message: `The approval transaction '${APPROVAL_HASH}' was not mined within 3000 ms.` })
         await jest.advanceTimersByTimeAsync(4_000)
         await assertion
 
@@ -1030,6 +1111,27 @@ describe('NordsternProtocol', () => {
 
       await expect(new NordsternProtocol(undefined, { timeout: 10 }).getSupportedChains())
         .rejects.toMatchObject({ name: 'ProviderError', reason: 'REQUEST_TIMEOUT', message: 'The Nordstern API did not respond within 10 ms.' })
+    })
+
+    test('should time out API requests after 20 s by default', async () => {
+      jest.useFakeTimers()
+
+      try {
+        fetchMock.mockImplementation((url, { signal }) => new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+        }))
+        let settled = false
+        const promise = new NordsternProtocol().getSupportedChains().finally(() => { settled = true })
+        const assertion = expect(promise).rejects.toMatchObject({ name: 'ProviderError', reason: 'REQUEST_TIMEOUT' })
+
+        await jest.advanceTimersByTimeAsync(19_999)
+        expect(settled).toBe(false)
+
+        await jest.advanceTimersByTimeAsync(1)
+        await assertion
+      } finally {
+        jest.useRealTimers()
+      }
     })
 
     test('should default to the public API and WDK referrer', async () => {
