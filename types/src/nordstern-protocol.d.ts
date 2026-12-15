@@ -13,6 +13,7 @@
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeSupportedToken} SwidgeSupportedToken */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeSupportedTokensOptions} SwidgeSupportedTokensOptions */
 /** @typedef {import('./api-client.js').NordsternRoute} NordsternRoute */
+/** @typedef {import('./errors.js').NordsternNoRouteError} NordsternNoRouteError */
 /**
  * An EIP-1193 provider, or any object with an ethers-style `send(method, params)`.
  *
@@ -26,7 +27,7 @@
  * @property {string | NordsternRpcProvider} [provider] - A JSON-RPC URL or provider, used to price gas and look up transactions. Defaults to the account's provider.
  * @property {number} [defaultSlippage] - The default slippage tolerance as a decimal (e.g. 0.005 for 0.5%). Default: 0.005.
  * @property {number} [convenienceFee] - An optional fee charged to the user on top of the swap, as a decimal of the output (e.g. 0.005 for 0.5%). At most 0.1. 80% goes to `convenienceFeeRecipient`, 20% to Nordstern.
- * @property {string} [convenienceFeeRecipient] - The address that receives the integrator's share of the convenience fee. Required when `convenienceFee` is set.
+ * @property {string} [convenienceFeeRecipient] - The address that receives the integrator's share of the convenience fee. Required when `convenienceFee` is greater than 0.
  * @property {number | bigint} [maxNetworkFeeBps] - The maximum network (gas) fee, in basis points of the input amount.
  * @property {number | bigint} [maxProtocolFeeBps] - The maximum protocol fee, in basis points of the input amount.
  * @property {string} [baseUrl] - The Nordstern API base URL. Default: 'https://api.nordstern.finance'.
@@ -88,7 +89,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @throws {ValueError} If `chainId` is not a positive number.
      * @throws {ValueError} If `defaultSlippage` is not a decimal between 0 and 1.
      * @throws {ValueError} If `convenienceFee` is not a number between 0 and 0.1.
-     * @throws {ValueError} If `convenienceFee` is set and `convenienceFeeRecipient` is not a valid address.
+     * @throws {ValueError} If `convenienceFee` is greater than 0 and `convenienceFeeRecipient` is not a valid address.
      * @throws {ValueError} If `maxNetworkFeeBps` or `maxProtocolFeeBps` is not a non-negative number.
      */
     constructor(account?: undefined, config?: NordsternProtocolConfig);
@@ -101,7 +102,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @throws {ValueError} If `chainId` is not a positive number.
      * @throws {ValueError} If `defaultSlippage` is not a decimal between 0 and 1.
      * @throws {ValueError} If `convenienceFee` is not a number between 0 and 0.1.
-     * @throws {ValueError} If `convenienceFee` is set and `convenienceFeeRecipient` is not a valid address.
+     * @throws {ValueError} If `convenienceFee` is greater than 0 and `convenienceFeeRecipient` is not a valid address.
      * @throws {ValueError} If `maxNetworkFeeBps` or `maxProtocolFeeBps` is not a non-negative number.
      */
     constructor(account: IWalletAccountReadOnly, config?: NordsternProtocolConfig);
@@ -114,7 +115,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @throws {ValueError} If `chainId` is not a positive number.
      * @throws {ValueError} If `defaultSlippage` is not a decimal between 0 and 1.
      * @throws {ValueError} If `convenienceFee` is not a number between 0 and 0.1.
-     * @throws {ValueError} If `convenienceFee` is set and `convenienceFeeRecipient` is not a valid address.
+     * @throws {ValueError} If `convenienceFee` is greater than 0 and `convenienceFeeRecipient` is not a valid address.
      * @throws {ValueError} If `maxNetworkFeeBps` or `maxProtocolFeeBps` is not a non-negative number.
      */
     constructor(account: IWalletAccount, config?: NordsternProtocolConfig);
@@ -203,6 +204,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @param {NordsternRoute} route - The route returned by the Nordstern API.
      * @returns {Promise<bigint | null>} The fee in wei, or null when no provider is available.
      * @throws {ProviderError} If the gas price request fails.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
     protected _estimateNetworkFee(route: NordsternRoute): Promise<bigint | null>;
     /**
@@ -213,8 +215,9 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @param {string} spender - The address allowed to spend the tokens.
      * @param {string} owner - The address that holds the tokens.
      * @returns {Promise<bigint>} The allowance, in the token's base units.
-     * @throws {ProviderRequiredError} If no RPC provider is available.
+     * @throws {ProviderRequiredError} If the wallet account is not connected to a provider, or it has no `getAllowance` and no RPC provider is available.
      * @throws {ProviderError} If the allowance request fails.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
     protected _getAllowance(token: string, spender: string, owner: string): Promise<bigint>;
     /**
@@ -225,6 +228,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @returns {Promise<number>} The number of decimals of the token's base unit.
      * @throws {ProviderRequiredError} If no RPC provider is available.
      * @throws {ProviderError} If the decimals request fails.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
     protected _getDecimals(token: string): Promise<number>;
     /**
@@ -237,6 +241,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @throws {NordsternApprovalError} If the approval is not mined within `approvalTimeout`.
      * @throws {ProviderRequiredError} If the account has no `waitForTransaction` and no RPC provider is available.
      * @throws {ProviderError} If the account has no `waitForTransaction` and a receipt request fails.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
     protected _waitForApproval(hash: string): Promise<void>;
     /**
@@ -246,6 +251,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @returns {Promise<number>} The EVM chain id the protocol swaps on.
      * @throws {ValueError} If no chain id is configured and no provider is available.
      * @throws {ProviderError} If the chain id request fails.
+     * @throws {ValueError} If `config.provider` is not a JSON-RPC URL, an EIP-1193 provider, or an object with `send(method, params)`.
      */
     protected _getChainId(): Promise<number>;
     /** @private */
@@ -278,6 +284,7 @@ export type SwidgeSupportedChain = import("@tetherto/wdk-wallet/protocols").Swid
 export type SwidgeSupportedToken = import("@tetherto/wdk-wallet/protocols").SwidgeSupportedToken;
 export type SwidgeSupportedTokensOptions = import("@tetherto/wdk-wallet/protocols").SwidgeSupportedTokensOptions;
 export type NordsternRoute = import("./api-client.js").NordsternRoute;
+export type NordsternNoRouteError = import("./errors.js").NordsternNoRouteError;
 /**
  * An EIP-1193 provider, or any object with an ethers-style `send(method, params)`.
  */
@@ -310,7 +317,7 @@ export type NordsternProtocolConfig = {
      */
     convenienceFee?: number;
     /**
-     * - The address that receives the integrator's share of the convenience fee. Required when `convenienceFee` is set.
+     * - The address that receives the integrator's share of the convenience fee. Required when `convenienceFee` is greater than 0.
      */
     convenienceFeeRecipient?: string;
     /**
