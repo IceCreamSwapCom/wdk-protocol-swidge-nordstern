@@ -133,7 +133,7 @@ export const KNOWN_CHAINS = {
  * Converts a chain returned by the Nordstern API into a swidge supported chain.
  *
  * @param {NordsternRawChain} raw - The chain, as returned by the API.
- * @returns {SwidgeSupportedChain} The supported chain.
+ * @returns {SwidgeSupportedChain} The chain with its display name, `'evm'` type and native token symbol.
  */
 export function toSupportedChain (raw) {
   const id = Number(raw.ChainID)

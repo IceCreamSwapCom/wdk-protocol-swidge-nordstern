@@ -1,5 +1,6 @@
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccount} IWalletAccount */
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccountReadOnly} IWalletAccountReadOnly */
+/** @typedef {import('@tetherto/wdk-wallet').DisposalError} DisposalError */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeOptions} SwidgeOptions */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeQuote} SwidgeQuote */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeResult} SwidgeResult */
@@ -84,6 +85,11 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @overload
      * @param {undefined} [account] - The wallet account to use to interact with the protocol.
      * @param {NordsternProtocolConfig} [config] - The Nordstern protocol configuration.
+     * @throws {ValueError} If `chainId` is not a positive number.
+     * @throws {ValueError} If `defaultSlippage` is not a decimal between 0 and 1.
+     * @throws {ValueError} If `convenienceFee` is not a number between 0 and 0.1.
+     * @throws {ValueError} If `convenienceFee` is set and `convenienceFeeRecipient` is not a valid address.
+     * @throws {ValueError} If `maxNetworkFeeBps` or `maxProtocolFeeBps` is not a non-negative number.
      */
     constructor(account?: undefined, config?: NordsternProtocolConfig);
     /**
@@ -92,6 +98,11 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @overload
      * @param {IWalletAccountReadOnly} account - The wallet account to use to interact with the protocol.
      * @param {NordsternProtocolConfig} [config] - The Nordstern protocol configuration.
+     * @throws {ValueError} If `chainId` is not a positive number.
+     * @throws {ValueError} If `defaultSlippage` is not a decimal between 0 and 1.
+     * @throws {ValueError} If `convenienceFee` is not a number between 0 and 0.1.
+     * @throws {ValueError} If `convenienceFee` is set and `convenienceFeeRecipient` is not a valid address.
+     * @throws {ValueError} If `maxNetworkFeeBps` or `maxProtocolFeeBps` is not a non-negative number.
      */
     constructor(account: IWalletAccountReadOnly, config?: NordsternProtocolConfig);
     /**
@@ -100,6 +111,11 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @overload
      * @param {IWalletAccount} account - The wallet account to use to interact with the protocol.
      * @param {NordsternProtocolConfig} [config] - The Nordstern protocol configuration.
+     * @throws {ValueError} If `chainId` is not a positive number.
+     * @throws {ValueError} If `defaultSlippage` is not a decimal between 0 and 1.
+     * @throws {ValueError} If `convenienceFee` is not a number between 0 and 0.1.
+     * @throws {ValueError} If `convenienceFee` is set and `convenienceFeeRecipient` is not a valid address.
+     * @throws {ValueError} If `maxNetworkFeeBps` or `maxProtocolFeeBps` is not a non-negative number.
      */
     constructor(account: IWalletAccount, config?: NordsternProtocolConfig);
     /**
@@ -133,6 +149,11 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @param {SwidgeOptions} options - The swidge options.
      * @param {string} recipient - The address that receives the output.
      * @returns {Promise<NordsternRoute>} The best route, whose on-chain minimum meets `minAmountOut` when it is set.
+     * @throws {InvalidTokenError} If the from or to token is not a valid address.
+     * @throws {ValueError} If the Nordstern API rejects the request parameters.
+     * @throws {ValueError} If the Nordstern API does not serve the chain.
+     * @throws {ProviderError} If the Nordstern API cannot be reached or fails.
+     * @throws {NordsternNoRouteError} If no route is found (reason `NO_ROUTE`).
      * @throws {SwidgeError} If `minAmountOut` is above the best route's guaranteed output (reason `COULD_NOT_MET_THRESHOLD`).
      */
     protected _fetchRoute(chainId: number, options: SwidgeOptions, recipient: string): Promise<NordsternRoute>;
@@ -174,6 +195,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @protected
      * @param {NordsternRoute} route - The route returned by the Nordstern API.
      * @returns {Promise<bigint | null>} The fee in wei, or null when no provider is available.
+     * @throws {ProviderError} If the gas price request fails.
      */
     protected _estimateNetworkFee(route: NordsternRoute): Promise<bigint | null>;
     /**
@@ -184,6 +206,8 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @param {string} spender - The address allowed to spend the tokens.
      * @param {string} owner - The address that holds the tokens.
      * @returns {Promise<bigint>} The allowance, in the token's base units.
+     * @throws {ProviderRequiredError} If no RPC provider is available.
+     * @throws {ProviderError} If the allowance request fails.
      */
     protected _getAllowance(token: string, spender: string, owner: string): Promise<bigint>;
     /**
@@ -192,6 +216,8 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @protected
      * @param {string} token - The ERC-20 token's contract address.
      * @returns {Promise<number>} The number of decimals of the token's base unit.
+     * @throws {ProviderRequiredError} If no RPC provider is available.
+     * @throws {ProviderError} If the decimals request fails.
      */
     protected _getDecimals(token: string): Promise<number>;
     /**
@@ -212,6 +238,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @protected
      * @returns {Promise<number>} The EVM chain id the protocol swaps on.
      * @throws {ValueError} If no chain id is configured and no provider is available.
+     * @throws {ProviderError} If the chain id request fails.
      */
     protected _getChainId(): Promise<number>;
     /** @private */
@@ -231,6 +258,7 @@ export default class NordsternProtocol extends SwidgeProtocol {
 }
 export type IWalletAccount = import("@tetherto/wdk-wallet").IWalletAccount;
 export type IWalletAccountReadOnly = import("@tetherto/wdk-wallet").IWalletAccountReadOnly;
+export type DisposalError = import("@tetherto/wdk-wallet").DisposalError;
 export type SwidgeOptions = import("@tetherto/wdk-wallet/protocols").SwidgeOptions;
 export type SwidgeQuote = import("@tetherto/wdk-wallet/protocols").SwidgeQuote;
 export type SwidgeResult = import("@tetherto/wdk-wallet/protocols").SwidgeResult;

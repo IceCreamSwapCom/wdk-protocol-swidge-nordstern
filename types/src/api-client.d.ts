@@ -69,7 +69,8 @@ export default class NordsternApiClient {
      * @param {Record<string, string>} params - The query parameters (src, dst, amount, recipient, slippage, ...).
      * @returns {Promise<NordsternRoute>} The best route for the swap.
      * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-     * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+     * @throws {ValueError} If the API rejects the request parameters.
+     * @throws {ValueError} If the API does not serve the chain.
      * @throws {NordsternNoRouteError} If no route is found.
      */
     getRoute(chainId: number, params: Record<string, string>): Promise<NordsternRoute>;
@@ -77,10 +78,11 @@ export default class NordsternApiClient {
      * Requests USD prices for tokens on a chain.
      *
      * @param {number} chainId - The chain the tokens are on.
-     * @param {string[]} tokens - The token addresses.
+     * @param {string[]} tokens - The addresses of the tokens to price.
      * @returns {Promise<Record<string, number | null>>} The prices, keyed by token address.
      * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-     * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+     * @throws {ValueError} If the API rejects the request parameters.
+     * @throws {ValueError} If the API does not serve the chain.
      */
     getPrices(chainId: number, tokens: string[]): Promise<Record<string, number | null>>;
     /**
@@ -88,7 +90,7 @@ export default class NordsternApiClient {
      *
      * @returns {Promise<Record<string, NordsternRawChain>>} The chains, keyed by chain id.
      * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-     * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+     * @throws {ValueError} If the API rejects the request.
      */
     getChains(): Promise<Record<string, NordsternRawChain>>;
     /** @private */
