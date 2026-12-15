@@ -19,22 +19,29 @@ import * as protocols from '@tetherto/wdk-wallet/protocols'
 
 import * as nordstern from '../index.js'
 
-describe('package exports', () => {
+describe('@nordstern-finance/wdk-protocol-swidge-nordstern', () => {
   test.each([
     'AccountRequiredError',
-    'InvalidTokenError',
+    'BridgeError',
+    'BridgeErrorReason',
+    'DisposalError',
+    'IBridgeProtocol',
+    'ISwapProtocol',
     'ISwidgeProtocol',
+    'InvalidTokenError',
     'MaximumFeeExceededError',
     'NoSuchElementError',
     'NotImplementedError',
     'ProviderError',
     'ProviderRequiredError',
+    'ReadOnlyAccountRequiredError',
     'SwapError',
     'SwapErrorReason',
     'SwidgeError',
     'SwidgeErrorReason',
     'SwidgeProtocol',
-    'ValueError'
+    'ValueError',
+    'WdkError'
   ])('should re-export %s from @tetherto/wdk-wallet/protocols', (name) => {
     expect(nordstern[name]).toBe(protocols[name])
   })
@@ -45,5 +52,24 @@ describe('package exports', () => {
 
   test('should export a protocol that extends SwidgeProtocol', () => {
     expect(nordstern.default.prototype).toBeInstanceOf(nordstern.SwidgeProtocol)
+  })
+
+  test('should export the protocol as default and by name', () => {
+    expect(nordstern.NordsternProtocol).toBe(nordstern.default)
+  })
+
+  test('should export the native token address and the quote recipient placeholder', () => {
+    expect(nordstern.NATIVE_TOKEN).toBe('0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE')
+    expect(nordstern.QUOTE_RECIPIENT_PLACEHOLDER).toBe('0x000000000000000000000000000000000000dEaD')
+  })
+
+  test('should export the Nordstern error reasons', () => {
+    expect(nordstern.NordsternErrorReason).toEqual({ NO_ROUTE: 'NO_ROUTE', APPROVAL_FAILED: 'APPROVAL_FAILED', INSUFFICIENT_ALLOWANCE: 'INSUFFICIENT_ALLOWANCE' })
+  })
+
+  test('should export the Nordstern error classes as swidge errors', () => {
+    for (const name of ['NordsternApprovalError', 'NordsternInsufficientAllowanceError', 'NordsternNoRouteError']) {
+      expect(nordstern[name].prototype).toBeInstanceOf(nordstern.SwidgeError)
+    }
   })
 })

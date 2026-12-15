@@ -21,7 +21,7 @@ import { NordsternNoRouteError } from './errors.js'
 /** The public Nordstern API. */
 export const DEFAULT_BASE_URL = 'https://api.nordstern.finance'
 
-/** The value sent in the Referer header, so Nordstern can attribute WDK traffic. */
+/** The default Referer header value sent to the Nordstern API. */
 export const DEFAULT_REFERRER = 'https://wdk.tether.io'
 
 /** The default request timeout, in milliseconds. */
@@ -69,7 +69,6 @@ export const DEFAULT_TIMEOUT = 20_000
  * @property {string} [referrer] - The Referer header value (default: 'https://wdk.tether.io').
  * @property {string} [apiKey] - A Nordstern API key, sent as a Bearer token.
  * @property {number} [timeout] - The request timeout, in milliseconds (default: 20,000).
- * @property {typeof fetch} [fetch] - A fetch implementation (defaults to the global fetch).
  */
 
 /**
@@ -79,9 +78,9 @@ export default class NordsternApiClient {
   /**
    * Creates a new API client.
    *
-   * @param {NordsternApiClientConfig} [config] - The client configuration.
+   * @param {NordsternApiClientConfig} config - The client configuration.
    */
-  constructor (config = {}) {
+  constructor (config) {
     /** @private */
     this._baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 
@@ -93,9 +92,6 @@ export default class NordsternApiClient {
 
     /** @private */
     this._timeout = config.timeout ?? DEFAULT_TIMEOUT
-
-    /** @private */
-    this._fetch = config.fetch
   }
 
   /**
@@ -105,7 +101,8 @@ export default class NordsternApiClient {
    * @param {Record<string, string>} params - The query parameters (src, dst, amount, recipient, slippage, ...).
    * @returns {Promise<NordsternRoute>} The best route for the swap.
    * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-   * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+   * @throws {ValueError} If the API rejects the request parameters.
+   * @throws {ValueError} If the API does not serve the chain.
    * @throws {NordsternNoRouteError} If no route is found.
    */
   async getRoute (chainId, params) {
@@ -116,10 +113,11 @@ export default class NordsternApiClient {
    * Requests USD prices for tokens on a chain.
    *
    * @param {number} chainId - The chain the tokens are on.
-   * @param {string[]} tokens - The token addresses.
+   * @param {string[]} tokens - The addresses of the tokens to price.
    * @returns {Promise<Record<string, number | null>>} The prices, keyed by token address.
    * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-   * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+   * @throws {ValueError} If the API rejects the request parameters.
+   * @throws {ValueError} If the API does not serve the chain.
    */
   async getPrices (chainId, tokens) {
     return await this._get(`/prices/${chainId}`, { token: tokens.join(',') })
@@ -130,7 +128,7 @@ export default class NordsternApiClient {
    *
    * @returns {Promise<Record<string, NordsternRawChain>>} The chains, keyed by chain id.
    * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-   * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+   * @throws {ValueError} If the API rejects the request.
    */
   async getChains () {
     return await this._get('/chains')
@@ -141,15 +139,13 @@ export default class NordsternApiClient {
     const search = query ? `?${new URLSearchParams(query)}` : ''
     const url = `${this._baseUrl}${path}${search}`
 
-    const fetchImpl = this._fetch ?? globalThis.fetch
-
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this._timeout)
 
     let response
 
     try {
-      response = await fetchImpl(url, {
+      response = await globalThis.fetch(url, {
         method: 'GET',
         headers: {
           Accept: 'application/json',

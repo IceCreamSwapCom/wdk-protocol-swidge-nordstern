@@ -159,7 +159,7 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 
 The legacy `swap` and `quoteSwap` helpers wrap `SwidgeError`s in `SwapError`.
 
-Every error class above, and the `SwidgeErrorReason`, `ProviderErrorReason`, `SwapErrorReason` and `NordsternErrorReason` reason maps, can be imported from this package:
+Every error class above, WDK's base `WdkError`, the `SwapError` and `BridgeError` thrown by the inherited `swap` and `bridge` methods, and the `SwidgeErrorReason`, `ProviderErrorReason`, `SwapErrorReason`, `BridgeErrorReason` and `NordsternErrorReason` reason maps can be imported from this package:
 
 ```js
 import { MaximumFeeExceededError, NordsternNoRouteError, ProviderError } from '@nordstern-finance/wdk-protocol-swidge-nordstern'
@@ -224,7 +224,7 @@ npm run e2e:fork                            # 0.01 ETH -> USDC, then USDC -> ETH
 
 ## Support
 
-Questions, integration help and bug reports: [Telegram](https://t.me/nordstern_fi).
+Questions and integration help: [Telegram](https://t.me/nordstern_fi). Bugs: [GitHub issues](https://github.com/IceCreamSwapCom/wdk-protocol-swidge-nordstern/issues).
 
 ## Security
 

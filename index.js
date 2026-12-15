@@ -35,6 +35,11 @@
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeSupportedToken} SwidgeSupportedToken */
 /** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeSupportedTokensOptions} SwidgeSupportedTokensOptions */
 
+/** @typedef {import('@tetherto/wdk-wallet/protocols').SwidgeErrorOptions} SwidgeErrorOptions */
+/** @typedef {import('@tetherto/wdk-wallet/protocols').SwapErrorOptions} SwapErrorOptions */
+/** @typedef {import('@tetherto/wdk-wallet/protocols').BridgeErrorOptions} BridgeErrorOptions */
+/** @typedef {import('@tetherto/wdk-wallet').ProviderErrorOptions} ProviderErrorOptions */
+
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccount} IWalletAccount */
 /** @typedef {import('@tetherto/wdk-wallet').IWalletAccountReadOnly} IWalletAccountReadOnly */
 
@@ -47,21 +52,26 @@ export { default, default as NordsternProtocol, NATIVE_TOKEN, QUOTE_RECIPIENT_PL
 
 export { NordsternApprovalError, NordsternErrorReason, NordsternInsufficientAllowanceError, NordsternNoRouteError } from './src/errors.js'
 
-export { SwidgeProtocol, ISwidgeProtocol } from '@tetherto/wdk-wallet/protocols'
+export { SwidgeProtocol, ISwidgeProtocol, ISwapProtocol, IBridgeProtocol } from '@tetherto/wdk-wallet/protocols'
 
 export {
   AccountRequiredError,
+  BridgeError,
+  BridgeErrorReason,
+  DisposalError,
   InvalidTokenError,
   MaximumFeeExceededError,
   NoSuchElementError,
   NotImplementedError,
   ProviderError,
   ProviderRequiredError,
+  ReadOnlyAccountRequiredError,
   SwapError,
   SwapErrorReason,
   SwidgeError,
   SwidgeErrorReason,
-  ValueError
+  ValueError,
+  WdkError
 } from '@tetherto/wdk-wallet/protocols'
 
 export { ProviderErrorReason } from '@tetherto/wdk-wallet'

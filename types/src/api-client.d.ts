@@ -1,6 +1,6 @@
 /** The public Nordstern API. */
 export const DEFAULT_BASE_URL: "https://api.nordstern.finance";
-/** The value sent in the Referer header, so Nordstern can attribute WDK traffic. */
+/** The default Referer header value sent to the Nordstern API. */
 export const DEFAULT_REFERRER: "https://wdk.tether.io";
 /** The default request timeout, in milliseconds. */
 export const DEFAULT_TIMEOUT: 20000;
@@ -43,7 +43,6 @@ export const DEFAULT_TIMEOUT: 20000;
  * @property {string} [referrer] - The Referer header value (default: 'https://wdk.tether.io').
  * @property {string} [apiKey] - A Nordstern API key, sent as a Bearer token.
  * @property {number} [timeout] - The request timeout, in milliseconds (default: 20,000).
- * @property {typeof fetch} [fetch] - A fetch implementation (defaults to the global fetch).
  */
 /**
  * A minimal client for the Nordstern HTTP API.
@@ -52,9 +51,9 @@ export default class NordsternApiClient {
     /**
      * Creates a new API client.
      *
-     * @param {NordsternApiClientConfig} [config] - The client configuration.
+     * @param {NordsternApiClientConfig} config - The client configuration.
      */
-    constructor(config?: NordsternApiClientConfig);
+    constructor(config: NordsternApiClientConfig);
     /** @private */
     private _baseUrl;
     /** @private */
@@ -63,8 +62,6 @@ export default class NordsternApiClient {
     private _apiKey;
     /** @private */
     private _timeout;
-    /** @private */
-    private _fetch;
     /**
      * Requests the best route for a same-chain swap.
      *
@@ -72,7 +69,8 @@ export default class NordsternApiClient {
      * @param {Record<string, string>} params - The query parameters (src, dst, amount, recipient, slippage, ...).
      * @returns {Promise<NordsternRoute>} The best route for the swap.
      * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-     * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+     * @throws {ValueError} If the API rejects the request parameters.
+     * @throws {ValueError} If the API does not serve the chain.
      * @throws {NordsternNoRouteError} If no route is found.
      */
     getRoute(chainId: number, params: Record<string, string>): Promise<NordsternRoute>;
@@ -80,10 +78,11 @@ export default class NordsternApiClient {
      * Requests USD prices for tokens on a chain.
      *
      * @param {number} chainId - The chain the tokens are on.
-     * @param {string[]} tokens - The token addresses.
+     * @param {string[]} tokens - The addresses of the tokens to price.
      * @returns {Promise<Record<string, number | null>>} The prices, keyed by token address.
      * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-     * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+     * @throws {ValueError} If the API rejects the request parameters.
+     * @throws {ValueError} If the API does not serve the chain.
      */
     getPrices(chainId: number, tokens: string[]): Promise<Record<string, number | null>>;
     /**
@@ -91,7 +90,7 @@ export default class NordsternApiClient {
      *
      * @returns {Promise<Record<string, NordsternRawChain>>} The chains, keyed by chain id.
      * @throws {ProviderError} If the API cannot be reached, times out, rejects the API key, rate limits the request or fails.
-     * @throws {ValueError} If the API rejects the parameters or does not serve the chain.
+     * @throws {ValueError} If the API rejects the request.
      */
     getChains(): Promise<Record<string, NordsternRawChain>>;
     /** @private */
@@ -196,8 +195,4 @@ export type NordsternApiClientConfig = {
      * - The request timeout, in milliseconds (default: 20,000).
      */
     timeout?: number;
-    /**
-     * - A fetch implementation (defaults to the global fetch).
-     */
-    fetch?: typeof fetch;
 };
