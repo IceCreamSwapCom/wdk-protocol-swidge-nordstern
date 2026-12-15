@@ -28,7 +28,7 @@ export const NordsternErrorReason = {
    */
   NO_ROUTE: 'NO_ROUTE',
   /**
-   * The ERC-20 approval transaction that precedes the swap reverted or was dropped.
+   * The ERC-20 approval transaction that precedes the swap reverted, was dropped, or was not mined within `approvalTimeout`.
    */
   APPROVAL_FAILED: 'APPROVAL_FAILED',
   /**

@@ -715,12 +715,23 @@ export default class NordsternProtocol extends SwidgeProtocol {
    * @returns {Promise<void>} Resolves once the approval is mined and succeeded.
    * @throws {NordsternApprovalError} If the approval reverted or was dropped.
    * @throws {NordsternApprovalError} If the approval is not mined within `approvalTimeout`.
+   * @throws {ProviderRequiredError} If the account has no `waitForTransaction` and no RPC provider is available.
+   * @throws {ProviderError} If the account has no `waitForTransaction` and a receipt request fails.
    */
   async _waitForApproval (hash) {
     const timeout = this._config.approvalTimeout ?? DEFAULT_APPROVAL_TIMEOUT
 
     if (typeof this._account.waitForTransaction === 'function') {
-      const transaction = await this._account.waitForTransaction(hash, { timeout })
+      let transaction
+
+      try {
+        transaction = await this._account.waitForTransaction(hash, { timeout })
+      } catch (error) {
+        // Matched by name, since the wallet module may bring its own copy of @tetherto/wdk-wallet.
+        if (error?.name !== 'TimeoutError') throw error
+
+        throw new NordsternApprovalError(`The approval transaction '${hash}' was not mined within ${timeout} ms.`, { cause: error })
+      }
 
       if (transaction.finality === 'dropped' || transaction.success === false) {
         throw new NordsternApprovalError(`The approval transaction '${hash}' failed.`)

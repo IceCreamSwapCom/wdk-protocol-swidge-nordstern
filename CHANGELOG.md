@@ -13,6 +13,7 @@ Record every release. For each breaking change, add the steps callers need to mi
 
 ### Fixed
 
+- An approval that is not mined within `approvalTimeout` now throws `NordsternApprovalError` with WDK accounts too, as documented. The wallet's `TimeoutError` was passed through before and is kept as the error's `cause`.
 - The swap transaction no longer sets `gasLimit` to `gasEstimate × 1.2`: the wallet estimates it with `eth_estimateGas`. The fixed buffer was too low for some routes, such as a first buy of a token, and the swap failed before it was sent.
 
 ## [1.0.0-beta.1]

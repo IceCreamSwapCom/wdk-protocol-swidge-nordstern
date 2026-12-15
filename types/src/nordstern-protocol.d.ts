@@ -202,6 +202,8 @@ export default class NordsternProtocol extends SwidgeProtocol {
      * @returns {Promise<void>} Resolves once the approval is mined and succeeded.
      * @throws {NordsternApprovalError} If the approval reverted or was dropped.
      * @throws {NordsternApprovalError} If the approval is not mined within `approvalTimeout`.
+     * @throws {ProviderRequiredError} If the account has no `waitForTransaction` and no RPC provider is available.
+     * @throws {ProviderError} If the account has no `waitForTransaction` and a receipt request fails.
      */
     protected _waitForApproval(hash: string): Promise<void>;
     /**

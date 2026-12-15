@@ -27,6 +27,7 @@ import {
   SwidgeErrorReason,
   ValueError
 } from '@tetherto/wdk-wallet/protocols'
+import { TimeoutError } from '@tetherto/wdk-wallet'
 
 import NordsternProtocol, { NATIVE_TOKEN, NordsternApprovalError, NordsternInsufficientAllowanceError, NordsternNoRouteError, QUOTE_RECIPIENT_PLACEHOLDER } from '../index.js'
 
@@ -471,6 +472,32 @@ describe('NordsternProtocol', () => {
 
       await expect(protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }))
         .rejects.toThrow(NordsternApprovalError)
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should throw an approval error if the wallet times out waiting for the approval', async () => {
+      routes = [makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01', value: '0' } })]
+      const timeout = new TimeoutError('Transaction not confirmed in time.')
+      const account = makeAccount({ waitForTransaction: jest.fn(async () => { throw timeout }) })
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID, approvalTimeout: 5_000 })
+
+      const error = await protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n }).catch(e => e)
+
+      expect(error).toBeInstanceOf(NordsternApprovalError)
+      expect(error.reason).toBe('APPROVAL_FAILED')
+      expect(error.message).toBe(`The approval transaction '${APPROVAL_HASH}' was not mined within 5000 ms.`)
+      expect(error.cause).toBe(timeout)
+      expect(account.waitForTransaction).toHaveBeenCalledWith(APPROVAL_HASH, { timeout: 5_000 })
+      expect(account.sendTransaction).not.toHaveBeenCalled()
+    })
+
+    test('should pass other wallet errors through while waiting for the approval', async () => {
+      routes = [makeRoute({ src: WETH, tx: { to: GUARD, data: '0x01', value: '0' } })]
+      const failure = new ProviderError('rpc down', { reason: 'NETWORK_ERROR' })
+      const account = makeAccount({ waitForTransaction: jest.fn(async () => { throw failure }) })
+      const protocol = new NordsternProtocol(account, { chainId: CHAIN_ID })
+
+      await expect(protocol.swidge({ fromToken: WETH, toToken: USDC, fromTokenAmount: 10n ** 18n })).rejects.toBe(failure)
       expect(account.sendTransaction).not.toHaveBeenCalled()
     })
 
