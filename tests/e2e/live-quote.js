@@ -62,8 +62,13 @@ if (process.env.E2E_SWAP === '1') {
 
   async function waitFor (id) {
     for (let i = 0; i < 60; i++) {
-      const { status } = await nordstern.getSwidgeStatus(id)
-      if (status !== 'pending') return status
+      try {
+        const { status } = await nordstern.getSwidgeStatus(id)
+        if (status !== 'pending') return status
+      } catch (error) {
+        // A load-balanced RPC may not know a just-sent transaction yet.
+        if (error.name !== 'NoSuchElementError') throw error
+      }
       await new Promise(resolve => setTimeout(resolve, 2000))
     }
     return 'pending (timed out)'

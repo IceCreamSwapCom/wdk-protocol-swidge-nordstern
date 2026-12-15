@@ -122,6 +122,8 @@ A Nordstern swap is one same-chain transaction, so the status is read from the c
 | Dropped or replaced before being mined | `failed` |
 | Unknown to the network | throws `NoSuchElementError` |
 
+Right after `swidge` returns, a load-balanced RPC (such as `https://mainnet.base.org`) may answer from a node that has not seen the transaction yet, so `getSwidgeStatus` can throw `NoSuchElementError` for a few seconds. When polling a fresh id, treat that error as `pending` and retry.
+
 `action-required`, `refund-pending`, `refunded`, `cancelled`, `expired` and `partial` are never returned: a same-chain swap is atomic.
 
 ## Fee mapping
