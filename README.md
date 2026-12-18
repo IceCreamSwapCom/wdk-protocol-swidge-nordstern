@@ -1,5 +1,7 @@
 # @nordstern-finance/wdk-protocol-swidge-nordstern
 
+<a href="https://docs.wdk.tether.io"><img alt="Built with WDK" height="30" src="assets/built-with-wdk.png"></a>
+
 WDK swidge module for [Nordstern](https://nordstern.finance), the DEX aggregator. It gives any WDK EVM wallet account the best same-chain swap route across all liquidity Nordstern indexes, on every EVM chain Nordstern serves (about 100).
 
 Routes are split across pools, simulated on-chain before they are returned, and executed through the Nordstern Guard Contract, which enforces the minimum output on-chain. The Nordstern API works without an API key; an optional key gives your project its own rate limit.
