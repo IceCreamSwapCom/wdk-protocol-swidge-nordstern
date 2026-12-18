@@ -181,7 +181,7 @@ import { MaximumFeeExceededError, NordsternNoRouteError, ProviderError } from '@
 
 ## Supported WDK versions
 
-Built and tested with `@tetherto/wdk-wallet` 1.0.0-beta.28 (the module requires `^1.0.0-beta.26`), `@tetherto/wdk` 1.0.0-beta.24 and `@tetherto/wdk-wallet-evm` 1.0.0-beta.29.
+Built and tested with `@tetherto/wdk-wallet` 1.0.0-beta.28 (the module requires `^1.0.0-beta.28`), `@tetherto/wdk` 1.0.0-beta.24 and `@tetherto/wdk-wallet-evm` 1.0.0-beta.29.
 
 ## Account support
 
