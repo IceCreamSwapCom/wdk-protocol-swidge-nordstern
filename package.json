@@ -1,0 +1,81 @@
+{
+  "name": "@nordstern-finance/wdk-protocol-swidge-nordstern",
+  "version": "1.0.0-beta.1",
+  "description": "WDK swidge module for the Nordstern DEX aggregator: best-price same-chain swaps on 100 EVM chains for any WDK wallet account.",
+  "keywords": [
+    "wdk",
+    "protocol",
+    "swidge",
+    "swap",
+    "nordstern",
+    "dex-aggregator",
+    "evm",
+    "tether"
+  ],
+  "homepage": "https://nordstern.finance",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IceCreamSwapCom/wdk-protocol-swidge-nordstern.git"
+  },
+  "bugs": {
+    "url": "https://github.com/IceCreamSwapCom/wdk-protocol-swidge-nordstern/issues"
+  },
+  "author": "Nordstern",
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "type": "module",
+  "types": "./types",
+  "files": [
+    "index.js",
+    "bare.js",
+    "src",
+    "types"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build:types": "tsc",
+    "lint": "standard",
+    "lint:fix": "standard --fix",
+    "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest",
+    "test:coverage": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --coverage",
+    "e2e": "node tests/e2e/live-quote.js",
+    "e2e:fork": "node tests/e2e/fork-swap.js"
+  },
+  "dependencies": {
+    "@tetherto/wdk-wallet": "^1.0.0-beta.28",
+    "bare-node-runtime": "^1.5.6"
+  },
+  "devDependencies": {
+    "@tetherto/wdk": "^1.0.0-beta.24",
+    "@tetherto/wdk-wallet-evm": "^1.0.0-beta.29",
+    "cross-env": "^7.0.3",
+    "jest": "^30.5.2",
+    "standard": "^17.1.2",
+    "typescript": "^5.8.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "bare": "./bare.js",
+      "default": "./index.js"
+    },
+    "./package": {
+      "default": "./package.json"
+    }
+  },
+  "standard": {
+    "ignore": [
+      "bare.js",
+      "tests/**/*.js"
+    ]
+  },
+  "overrides": {
+    "ws": "^8.23.0",
+    "glob": "^14.0.6",
+    "test-exclude": {
+      "minimatch": "^11.0.8"
+    }
+  }
+}
